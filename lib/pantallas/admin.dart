@@ -9,6 +9,9 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import '../modelos/selector_jerarquico_ubicacion.dart';
 
+typedef RegistroDatos = Map<String, dynamic>;
+typedef ConteoSync = Map<String, int>;
+
 class PantallaAdmin extends StatefulWidget {
   final String idTiendaGlobal;
   final String nombreTienda;
@@ -66,16 +69,17 @@ class _PantallaAdminState extends State<PantallaAdmin> {
         Timestamp? ts = doc.data()?['ultima_carga'];
         if (ts != null) {
           DateTime dt = ts.toDate();
-          if(mounted) setState(() => _ultimaActualizacion = 'Última carga: ${dt.day.toString().padLeft(2,'0')}/${dt.month.toString().padLeft(2,'0')}/${dt.year} a las ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}');
+          if (mounted) {
+            setState(() => _ultimaActualizacion = 'Última carga: ${dt.day.toString().padLeft(2,'0')}/${dt.month.toString().padLeft(2,'0')}/${dt.year} a las ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}');
+          }
           return;
         }
       }
-      if(mounted) setState(() => _ultimaActualizacion = 'Catálogo sin cargar');
+      if (mounted) setState(() => _ultimaActualizacion = 'Catálogo sin cargar');
     } catch (e) {
-      if(mounted) setState(() => _ultimaActualizacion = 'Error al leer fecha');
+      if (mounted) setState(() => _ultimaActualizacion = 'Error al leer fecha');
     }
   }
-
 
   Future<void> _obtenerUltimoBackup() async {
     try {
@@ -131,7 +135,7 @@ class _PantallaAdminState extends State<PantallaAdmin> {
         'ubicaciones', 'colaboradores', 'resumen_financiero'
       ];
 
-      Map<String, dynamic> backupData = {
+      RegistroDatos backupData = {
         'version_esquema': '3.0_multitienda',
         'fecha_exportacion': DateTime.now().toIso8601String(),
         'tiendas': <String, dynamic>{},
@@ -141,14 +145,14 @@ class _PantallaAdminState extends State<PantallaAdmin> {
       var db = FirebaseFirestore.instance;
 
       for (String idTienda in tiendasIds) {
-        Map<String, dynamic> colsTienda = {};
+        RegistroDatos colsTienda = {};
         bool tiendaTieneDatos = false;
 
         for (String col in colecciones) {
           var snap = await db.collection('tiendas').doc(idTienda).collection(col).get();
           if (snap.docs.isNotEmpty) {
             tiendaTieneDatos = true;
-            Map<String, dynamic> docsMap = {};
+            RegistroDatos docsMap = {};
             for (var doc in snap.docs) {
               docsMap[doc.id] = _serializarDato(doc.data());
               totalDocumentos++;
@@ -207,17 +211,16 @@ class _PantallaAdminState extends State<PantallaAdmin> {
       });
 
       String contenido = utf8.decode(resultado.files.single.bytes!);
-      Map<String, dynamic> backupData = jsonDecode(contenido);
+      RegistroDatos backupData = jsonDecode(contenido);
       var db = FirebaseFirestore.instance;
 
       WriteBatch batch = db.batch();
       int opCount = 0;
       int totalRestaurados = 0;
 
-      // Soporta formato Multitienda (v3.0) y formato individual (v2.0)
-      Map<String, dynamic> mapaTiendas = {};
+      RegistroDatos mapaTiendas = {};
       if (backupData.containsKey('tiendas')) {
-        mapaTiendas = Map<String, dynamic>.from(backupData['tiendas']);
+        mapaTiendas = RegistroDatos.from(backupData['tiendas']);
       } else if (backupData.containsKey('colecciones')) {
         String idT = (backupData['id_tienda_global'] ?? widget.idTiendaGlobal).toString();
         mapaTiendas[idT] = backupData['colecciones'];
@@ -225,15 +228,15 @@ class _PantallaAdminState extends State<PantallaAdmin> {
 
       for (var entryTienda in mapaTiendas.entries) {
         String idTienda = entryTienda.key;
-        Map<String, dynamic> colecciones = Map<String, dynamic>.from(entryTienda.value);
+        RegistroDatos colecciones = RegistroDatos.from(entryTienda.value);
 
         for (var entryCol in colecciones.entries) {
           String nombreCol = entryCol.key;
-          Map<String, dynamic> docsMap = Map<String, dynamic>.from(entryCol.value);
+          RegistroDatos docsMap = RegistroDatos.from(entryCol.value);
 
           for (var docEntry in docsMap.entries) {
             String docId = docEntry.key;
-            Map<String, dynamic> docData = Map<String, dynamic>.from(_deserializarDato(docEntry.value));
+            RegistroDatos docData = RegistroDatos.from(_deserializarDato(docEntry.value));
 
             batch.set(db.collection('tiendas').doc(idTienda).collection(nombreCol).doc(docId), docData);
             opCount++;
@@ -533,7 +536,6 @@ class _PantallaAdminState extends State<PantallaAdmin> {
                   }
                 }
 
-                // 1. Actualizar esta ubicación y sus sub-ramas en 'ubicaciones' (sin duplicar)
                 for (var uDoc in todosDocsUbicaciones) {
                   String uNombre = uDoc['nombre'].toString();
                   if (uNombre == rutaVieja || uNombre.startsWith('$rutaVieja > ')) {
@@ -543,13 +545,12 @@ class _PantallaAdminState extends State<PantallaAdmin> {
                   }
                 }
 
-                // 2. Actualizar lotes en 'inventario_activo' (tanto ubicacion actual como ubicacionOrigen en carrito)
                 var invSnap = await _refTienda.collection('inventario_activo').get();
                 for (var iDoc in invSnap.docs) {
                   var data = iDoc.data();
                   String ubi = (data['ubicacion'] ?? '').toString();
                   String ubiOrig = (data['ubicacionOrigen'] ?? '').toString();
-                  Map<String, dynamic> cambios = {};
+                  RegistroDatos cambios = {};
 
                   if (ubi == rutaVieja || ubi.startsWith('$rutaVieja > ')) {
                     cambios['ubicacion'] = reemplazarPrefijo(ubi);
@@ -564,12 +565,11 @@ class _PantallaAdminState extends State<PantallaAdmin> {
                   }
                 }
 
-                // 3. Actualizar misiones en 'misiones_auditoria'
                 var misSnap = await _refTienda.collection('misiones_auditoria').get();
                 for (var mDoc in misSnap.docs) {
                   var data = mDoc.data();
                   String ubi = (data['ubicacion'] ?? '').toString();
-                  Map<String, dynamic> cambios = {};
+                  RegistroDatos cambios = {};
 
                   if (ubi == rutaVieja || ubi.startsWith('$rutaVieja > ')) {
                     cambios['ubicacion'] = reemplazarPrefijo(ubi);
@@ -592,7 +592,6 @@ class _PantallaAdminState extends State<PantallaAdmin> {
                   }
                 }
 
-                // 4. Actualizar registros en 'historial_tratamientos'
                 var histSnap = await _refTienda.collection('historial_tratamientos').get();
                 for (var hDoc in histSnap.docs) {
                   var data = hDoc.data();
@@ -674,7 +673,7 @@ class _PantallaAdminState extends State<PantallaAdmin> {
     try {
       var doc = await _refTienda.get();
       if (doc.exists) {
-        var data = doc.data() as Map<String, dynamic>?;
+        var data = doc.data() as RegistroDatos?;
         Timestamp? ts = data?['ultima_carga_ventas'];
         if (ts != null) {
           DateTime dt = ts.toDate();
@@ -703,14 +702,12 @@ class _PantallaAdminState extends State<PantallaAdmin> {
     String? filtroAreaModal;
     String? ultimaRutaClick;
 
-    // Devuelve las sub-ubicaciones finales (hojas) debajo de una rama padre
     List<String> obtenerHojasDeRama(String rutaPadre) {
       var subRamas = todas.where((otra) => otra.startsWith('$rutaPadre > ')).toList();
       if (subRamas.isEmpty) return [rutaPadre];
       return subRamas.where((s) => !todas.any((otra) => otra.startsWith('$s > '))).toList();
     }
 
-    // Calcula el estado del Checkbox: false (nada), true (todo seleccionado), null (selección parcial [-])
     bool? estadoCheckUbicacion(String u) {
       bool tieneHijos = todas.any((otra) => otra.startsWith('$u > '));
       if (!tieneHijos) {
@@ -720,7 +717,7 @@ class _PantallaAdminState extends State<PantallaAdmin> {
       int seleccionados = hojas.where((h) => elegidas.contains(h)).length;
       if (seleccionados == 0 && !elegidas.contains(u)) return false;
       if (seleccionados == hojas.length) return true;
-      return null; // Selección parcial [-]
+      return null;
     }
 
     showDialog(
@@ -1086,14 +1083,13 @@ class _PantallaAdminState extends State<PantallaAdmin> {
     } catch (e) { debugPrint("Error descargando QR: $e"); }
   }
 
-  // Sincroniza inventario_activo y misiones_auditoria cuando se sube un nuevo CSV del Catálogo Maestro Zonal
-  Future<Map<String, int>> _sincronizarInventarioConMapaCatalogo(Map<String, Map<String, dynamic>> mapaCatalogo) async {
+  Future<ConteoSync> _sincronizarInventarioConMapaCatalogo(Map<String, RegistroDatos> mapaCatalogo) async {
     int lotesMissingReparados = 0;
     int lotesTemporalesConciliados = 0;
     int lotesOhActualizado = 0;
     int lotesTemporalesSinMatchConservados = 0;
 
-    Map<String, dynamic>? buscarEnMapa(String codigo) {
+    RegistroDatos? buscarEnMapa(String codigo) {
       if (codigo.trim().isEmpty) return null;
       for (String cand in JerarquiaUbicacionHelper.generarVariantesCodigo(codigo)) {
         if (mapaCatalogo.containsKey(cand)) return mapaCatalogo[cand];
@@ -1114,7 +1110,6 @@ class _PantallaAdminState extends State<PantallaAdmin> {
       }
     }
 
-    // 1. Revisar todos los lotes en inventario_activo de esta tienda
     var invSnap = await _refTienda.collection('inventario_activo').get();
     for (var doc in invSnap.docs) {
       var d = doc.data();
@@ -1127,14 +1122,11 @@ class _PantallaAdminState extends State<PantallaAdmin> {
           descActual == 'ARTÍCULO NUEVO / NO EN CATÁLOGO' ||
           descActual == 'Sin Nombre';
 
-      // Prioridad 1: buscar por lo primero que se capturó (codigoOriginalCapturado), luego por EAN y luego por SKU
-      Map<String, dynamic>? infoMaestra = buscarEnMapa(codigoOriginal);
+      RegistroDatos? infoMaestra = buscarEnMapa(codigoOriginal);
       infoMaestra ??= buscarEnMapa(eanActual);
       infoMaestra ??= buscarEnMapa(skuActual);
 
       if (infoMaestra != null) {
-        // ¡Hizo Match con el Catálogo Oficial de Corporativo!
-        // Sobreescribe independientemente de si era "Artículo Nuevo" o si tenía Edición Temporal manual
         batch.update(doc.reference, {
           'sku': infoMaestra['sku'],
           'ean': infoMaestra['ean'],
@@ -1158,7 +1150,6 @@ class _PantallaAdminState extends State<PantallaAdmin> {
             lotesMissingReparados++;
           }
 
-          // Guardar en el Historial de Tratamientos que el sistema concilió el lote con SAP
           batch.set(_refTienda.collection('historial_tratamientos').doc(), {
             'sku': infoMaestra['sku'],
             'ean': infoMaestra['ean'],
@@ -1180,15 +1171,12 @@ class _PantallaAdminState extends State<PantallaAdmin> {
           lotesOhActualizado++;
         }
       } else {
-        // NO hubo match en esta actualización del Catálogo Maestro:
-        // Si ya tenía Edición Temporal, se deja tal cual lo corrigió el colaborador.
         if (esTemporal) {
           lotesTemporalesSinMatchConservados++;
         }
       }
     }
 
-    // 2. Actualizar misiones_auditoria si encontraron match oficial en SAP
     var misSnap = await _refTienda.collection('misiones_auditoria').get();
     for (var mDoc in misSnap.docs) {
       var m = mDoc.data();
@@ -1196,7 +1184,7 @@ class _PantallaAdminState extends State<PantallaAdmin> {
       String mEan = (m['ean'] ?? '').toString().trim();
       String mSku = (m['sku'] ?? '').toString().trim();
 
-      Map<String, dynamic>? infoMaestra = buscarEnMapa(mOrig);
+      RegistroDatos? infoMaestra = buscarEnMapa(mOrig);
       infoMaestra ??= buscarEnMapa(mEan);
       infoMaestra ??= buscarEnMapa(mSku);
 
@@ -1226,7 +1214,6 @@ class _PantallaAdminState extends State<PantallaAdmin> {
     };
   }
 
-  // Botón para buscar match en la BD actual tanto para "Artículo Nuevo" como para los que tienen "Edición Temporal"
   Future<void> _repararArticulosNuevosConBD() async {
     setState(() {
       _procesando = true;
@@ -1269,8 +1256,7 @@ class _PantallaAdminState extends State<PantallaAdmin> {
         bool necesitaRevision = esMissing || esTemporal || provActual == 'ND' || skuActual.length >= 11;
         if (!necesitaRevision) continue;
 
-        // Buscar únicamente contra registros OFICIALES de SAP (ignorando puentes temporales)
-        Map<String, dynamic>? master = await JerarquiaUbicacionHelper.buscarProductoMaestro(codigoOriginal, soloOficialSAP: true);
+        RegistroDatos? master = await JerarquiaUbicacionHelper.buscarProductoMaestro(codigoOriginal, soloOficialSAP: true);
         if (master == null && eanActual.isNotEmpty) {
           master = await JerarquiaUbicacionHelper.buscarProductoMaestro(eanActual, soloOficialSAP: true);
         }
@@ -1279,7 +1265,6 @@ class _PantallaAdminState extends State<PantallaAdmin> {
         }
 
         if (master != null && master['sku'] != null && master['sku'].toString().trim().isNotEmpty) {
-          // Encontró match oficial en SAP -> corrige y reemplaza la edición temporal o el Artículo Nuevo
           batch.update(doc.reference, {
             'sku': master['sku'].toString().trim(),
             'ean': (master['ean'] ?? eanActual).toString().trim(),
@@ -1314,9 +1299,7 @@ class _PantallaAdminState extends State<PantallaAdmin> {
           await commitSiNecesario();
           reparadosOficial++;
         } else {
-          // Sigue sin existir en el catálogo oficial de SAP:
           if (esTemporal) {
-            // Ya fue editado temporalmente por un colaborador -> se conserva su edición intacta
             temporalesConservados++;
           } else {
             sinMatchNuevos++;
@@ -1408,7 +1391,7 @@ class _PantallaAdminState extends State<PantallaAdmin> {
         var db = FirebaseFirestore.instance;
         WriteBatch lote = db.batch(); 
         int contadorSubidas = 0; int operacionesEnLote = 0;
-        Map<String, Map<String, dynamic>> mapaCatalogoLocal = {};
+        Map<String, RegistroDatos> mapaCatalogoLocal = {};
 
         for (var i = 7; i < filas.length; i++) {
           if (filas[i].trim().isEmpty) continue;
@@ -1425,7 +1408,7 @@ class _PantallaAdminState extends State<PantallaAdmin> {
             String precio = columnas[9].replaceAll('"', '').trim();
             String oh = columnas[columnaTienda].replaceAll('"', '').trim();
 
-            Map<String, dynamic> dataProducto = {
+            RegistroDatos dataProducto = {
               'idProveedor': provId,
               'nombreProveedor': provNombre,
               'idCategoria': gpoId,
@@ -1463,7 +1446,7 @@ class _PantallaAdminState extends State<PantallaAdmin> {
           _estado = "Catálogo subido. Haciendo Match automático con 'Artículo Nuevo' y actualizando OH en Sábana...";
         });
 
-        Map<String, int> syncRes = await _sincronizarInventarioConMapaCatalogo(mapaCatalogoLocal);
+        ConteoSync syncRes = await _sincronizarInventarioConMapaCatalogo(mapaCatalogoLocal);
         
         await FirebaseFirestore.instance.collection('sistema').doc('catalogo_metadata').set({
           'ultima_carga': FieldValue.serverTimestamp(),
@@ -1479,11 +1462,15 @@ class _PantallaAdminState extends State<PantallaAdmin> {
     } catch (e) { setState(() { _procesando = false; _estado = "Error en Catálogo:\n$e"; }); }
   }
 
+  // Reglas de negocio:
+  // 1) PISO + DISPLAY forman un único almacén de venta. Si hay 1 solo lote en PISO+DISPLAY, descuenta directo (sin misión).
+  // 2) Si no hay en PISO+DISPLAY (o no alcanza), revisa BODEGA: si hay 1 solo lote en BODEGA, descuenta directo (sin misión).
+  // 3) Si hay > 1 lote en PISO+DISPLAY (ej. 1 en Piso y 1 en Display, o 2 en Piso), o > 1 lote en BODEGA cuando se toma de ahí, lanza misión.
   Future<void> _cargarVentasDiariasCSV() async {
     try {
       FilePickerResult? resultado = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['csv', 'CSV']);
       if (resultado != null && resultado.files.single.bytes != null) {
-        setState(() { _procesando = true; _estado = "Calculando FIFO y deduciendo ventas en piso..."; });
+        setState(() { _procesando = true; _estado = "Calculando FIFO y deduciendo ventas en piso/display..."; });
         final bytes = resultado.files.single.bytes!;
         
         final csvString = utf8.decode(bytes, allowMalformed: true); 
@@ -1509,106 +1496,128 @@ class _PantallaAdminState extends State<PantallaAdmin> {
         int misionesActualizadas = 0;
         int descargadosAutomaticoUnicoLote = 0;
 
+        int compararFifo(QueryDocumentSnapshot a, QueryDocumentSnapshot b) {
+          var dataA = a.data() as RegistroDatos;
+          var dataB = b.data() as RegistroDatos;
+          Timestamp tA = dataA['fechaCaducidad'] ?? Timestamp.now();
+          Timestamp tB = dataB['fechaCaducidad'] ?? Timestamp.now();
+          return tA.compareTo(tB);
+        }
+
         for (var sku in ventasProcesadas.keys) {
           int porDescontar = ventasProcesadas[sku]!;
 
           var querySnap = await _refTienda.collection('inventario_activo').where('sku', isEqualTo: sku).get();
 
-          var docsOrdenados = querySnap.docs.where((d) {
-            var m = d.data() as Map<String, dynamic>;
-            String u = (m['ubicacion'] ?? '').toString().toUpperCase();
+          var todosLotesActivos = querySnap.docs.where((d) {
+            var m = d.data() as RegistroDatos;
+            String u = (m['ubicacion'] ?? '').toString().toUpperCase().trim();
             int c = (m['cantidad'] ?? 0) as int;
-            return u != 'EN TRÁNSITO' && c > 0;
+            return u != 'EN TRÁNSITO' && u != 'OPERACION TIENDA' && c > 0;
           }).toList();
 
-          if (docsOrdenados.isEmpty) continue;
+          if (todosLotesActivos.isEmpty) continue;
 
-          docsOrdenados.sort((a, b) {
-            var dataA = a.data() as Map<String, dynamic>;
-            var dataB = b.data() as Map<String, dynamic>;
+          // PISO + DISPLAY = 1 solo almacén de venta al cliente
+          var lotesPisoDisplay = todosLotesActivos.where((d) {
+            String u = ((d.data() as RegistroDatos)['ubicacion'] ?? '').toString().toUpperCase();
+            return !u.contains('BODEGA');
+          }).toList()
+            ..sort(compararFifo);
 
-            String ubiA = (dataA['ubicacion'] ?? '').toString().toUpperCase();
-            String ubiB = (dataB['ubicacion'] ?? '').toString().toUpperCase();
+          // BODEGA = almacén de respaldo
+          var lotesBodega = todosLotesActivos.where((d) {
+            String u = ((d.data() as RegistroDatos)['ubicacion'] ?? '').toString().toUpperCase();
+            return u.contains('BODEGA');
+          }).toList()
+            ..sort(compararFifo);
 
-            int prioA = ubiA.contains('BODEGA') ? 1 : 0;
-            int prioB = ubiB.contains('BODEGA') ? 1 : 0;
-            if (prioA != prioB) return prioA.compareTo(prioB);
+          Future<void> procesarAlmacen(List<QueryDocumentSnapshot> lotesGrupo) async {
+            if (lotesGrupo.isEmpty || porDescontar <= 0) return;
 
-            Timestamp tA = dataA['fechaCaducidad'] ?? Timestamp.now();
-            Timestamp tB = dataB['fechaCaducidad'] ?? Timestamp.now();
-            return tA.compareTo(tB);
-          });
+            // Unicidad se evalúa por grupo completo (ej. 1 en PISO + 1 en DISPLAY = 2 lotes => amerita misión)
+            bool requiereMisionGrupo = lotesGrupo.length > 1;
 
-          // Si solo existe 1 lote activo en total (en piso, o en bodega si no hay en piso),
-          // se descarga en automático sin mandarlo a misiones. Si hay > 1 lote, sí se manda a revisión.
-          bool requiereMisionRevision = docsOrdenados.length > 1;
+            for (var doc in lotesGrupo) {
+              if (porDescontar <= 0) break;
+              var data = doc.data() as RegistroDatos;
+              int cantActual = (data['cantidad'] ?? 0) as int;
+              if (cantActual <= 0) continue;
 
-          for (var doc in docsOrdenados) {
-            if (porDescontar <= 0) break;
-            var data = doc.data() as Map<String, dynamic>;
-            int cantActual = data['cantidad'] ?? 0;
-            int descAqui = (cantActual <= porDescontar) ? cantActual : porDescontar;
-            porDescontar -= descAqui;
+              int descAqui = (cantActual <= porDescontar) ? cantActual : porDescontar;
+              porDescontar -= descAqui;
 
-            if (cantActual <= descAqui) {
-              await doc.reference.delete();
-            } else {
-              await doc.reference.update({
-                'cantidad': cantActual - descAqui,
-                'ventaDiariaPromedio': ventasProcesadas[sku],
-              });
-            }
-
-            if (descAqui > 0) {
-              if (!requiereMisionRevision) {
-                descargadosAutomaticoUnicoLote++;
+              if (cantActual <= descAqui) {
+                await doc.reference.delete();
               } else {
-                var misionesP = await _refTienda
-                    .collection('misiones_auditoria')
-                    .where('estado', isEqualTo: 'pendiente')
-                    .where('sku', isEqualTo: sku)
-                    .get();
+                await doc.reference.update({
+                  'cantidad': cantActual - descAqui,
+                  'ventaDiariaPromedio': ventasProcesadas[sku],
+                });
+              }
 
-                var misionMatchea = misionesP.docs.where((m) {
-                  var md = m.data();
-                  return md['ubicacion'] == data['ubicacion'] &&
-                      md['fechaCaducidad'] == data['fechaCaducidad'] &&
-                      md['descontado'] != null;
-                }).toList();
-
-                if (misionMatchea.isNotEmpty) {
-                  var docMision = misionMatchea.first;
-                  int descAnterior = docMision['descontado'] ?? 0;
-                  await docMision.reference.update({
-                    'descontado': descAnterior + descAqui,
-                    'fechaGeneracion': FieldValue.serverTimestamp(),
-                  });
-                  misionesActualizadas++;
+              if (descAqui > 0) {
+                if (!requiereMisionGrupo) {
+                  descargadosAutomaticoUnicoLote++;
                 } else {
-                  List<String> otrasUbis = docsOrdenados
-                      .map((d) => ((d.data() as Map<String, dynamic>)['ubicacion'] ?? '').toString())
-                      .where((u) => u.isNotEmpty && u != (data['ubicacion'] ?? ''))
-                      .toSet()
-                      .toList();
-                  await _refTienda.collection('misiones_auditoria').add({
-                    'sku': sku,
-                    'descripcion': data['descripcion'] ?? 'ND',
-                    'ubicacion': data['ubicacion'] ?? 'ND',
-                    'descontado': descAqui,
-                    'fechaCaducidad': data['fechaCaducidad'],
-                    'estado': 'pendiente',
-                    'nombreProveedor': data['nombreProveedor'] ?? 'ND',
-                    'nombreGpoArticulos': data['nombreGpoArticulos'] ?? 'SIN GRUPO',
-                    'otrasUbicaciones': otrasUbis,
-                    if (data['comentarioCorporativo'] != null) 'comentarioCorporativo': data['comentarioCorporativo'],
-                    'fechaGeneracion': FieldValue.serverTimestamp(),
-                  });
-                  misionesNuevas++;
+                  var misionesP = await _refTienda
+                      .collection('misiones_auditoria')
+                      .where('estado', isEqualTo: 'pendiente')
+                      .where('sku', isEqualTo: sku)
+                      .get();
+
+                  var misionMatchea = misionesP.docs.where((m) {
+                    var md = m.data();
+                    return md['ubicacion'] == data['ubicacion'] &&
+                        md['fechaCaducidad'] == data['fechaCaducidad'] &&
+                        md['descontado'] != null;
+                  }).toList();
+
+                  if (misionMatchea.isNotEmpty) {
+                    var docMision = misionMatchea.first;
+                    int descAnterior = (docMision['descontado'] ?? 0) as int;
+                    await docMision.reference.update({
+                      'descontado': descAnterior + descAqui,
+                      'fechaGeneracion': FieldValue.serverTimestamp(),
+                    });
+                    misionesActualizadas++;
+                  } else {
+                    List<String> otrasUbis = todosLotesActivos
+                        .map((d) => ((d.data() as RegistroDatos)['ubicacion'] ?? '').toString())
+                        .where((u) => u.isNotEmpty && u != (data['ubicacion'] ?? ''))
+                        .toSet()
+                        .toList();
+                    await _refTienda.collection('misiones_auditoria').add({
+                      'sku': sku,
+                      'descripcion': data['descripcion'] ?? 'ND',
+                      'ubicacion': data['ubicacion'] ?? 'ND',
+                      'descontado': descAqui,
+                      'fechaCaducidad': data['fechaCaducidad'],
+                      'estado': 'pendiente',
+                      'nombreProveedor': data['nombreProveedor'] ?? 'ND',
+                      'nombreGpoArticulos': data['nombreGpoArticulos'] ?? 'SIN GRUPO',
+                      'otrasUbicaciones': otrasUbis,
+                      if (data['comentarioCorporativo'] != null) 'comentarioCorporativo': data['comentarioCorporativo'],
+                      'fechaGeneracion': FieldValue.serverTimestamp(),
+                    });
+                    misionesNuevas++;
+                  }
                 }
               }
             }
           }
+
+          // Paso 1: Descontar primero de PISO + DISPLAY
+          if (lotesPisoDisplay.isNotEmpty) {
+            await procesarAlmacen(lotesPisoDisplay);
+          }
+
+          // Paso 2: Si no había en PISO + DISPLAY (o no alcanzó), descontar de BODEGA
+          if (porDescontar > 0 && lotesBodega.isNotEmpty) {
+            await procesarAlmacen(lotesBodega);
+          }
         }
+
         await _refTienda.set({'ultima_carga_ventas': FieldValue.serverTimestamp()}, SetOptions(merge: true));
         await _obtenerUltimaCargaVentas();
         setState(() {
@@ -1617,6 +1626,295 @@ class _PantallaAdminState extends State<PantallaAdmin> {
         });
       }
     } catch (e) { setState(() { _procesando = false; _estado = "Error en ventas:\n$e"; }); }
+  }
+
+  // Depura misiones de ventas:
+  // 1) Agotadas en ceros (Bodega y Piso/Display en 0) -> totaliza la misión y la guarda en historial_tratamientos.
+  // 2) Lote único o lote de la misión agotado -> confirma el descuento FIFO y la guarda en historial_tratamientos.
+  // 3) Rezagadas (> 24 hrs con 2+ lotes) -> opción para liquidarlas sin buscarlas en piso y guardarlas en historial_tratamientos.
+  Future<void> _depurarMisionesLoteUnico() async {
+    setState(() {
+      _procesando = true;
+      _estado = "Analizando misiones pendientes contra existencias actuales en Piso, Display y Bodega...";
+    });
+
+    try {
+      var misSnap = await _refTienda
+          .collection('misiones_auditoria')
+          .where('estado', isEqualTo: 'pendiente')
+          .get();
+
+      var misionesVentas = misSnap.docs.where((d) {
+        var m = d.data();
+        return m['descontado'] != null && m['esArticuloNuevo'] != true;
+      }).toList();
+
+      if (misionesVentas.isEmpty) {
+        setState(() {
+          _procesando = false;
+          _estado = "No hay misiones pendientes de ventas para depurar.";
+        });
+        return;
+      }
+
+      var invSnap = await _refTienda.collection('inventario_activo').get();
+      Map<String, List<RegistroDatos>> invPorSku = {};
+      for (var d in invSnap.docs) {
+        var data = d.data();
+        String u = (data['ubicacion'] ?? '').toString().toUpperCase().trim();
+        int c = (data['cantidad'] ?? 0) as int;
+        if (u == 'EN TRÁNSITO' || u == 'OPERACION TIENDA' || c <= 0) continue;
+        String s = (data['sku'] ?? '').toString().trim();
+        if (s.isNotEmpty) {
+          invPorSku.putIfAbsent(s, () => []).add(data);
+        }
+      }
+
+      DateTime ahora = DateTime.now();
+      List<QueryDocumentSnapshot<RegistroDatos>> agotadasCeros = [];
+      List<QueryDocumentSnapshot<RegistroDatos>> loteUnicoOAgotado = [];
+      List<QueryDocumentSnapshot<RegistroDatos>> rezagadasMultiLote = [];
+      int recientesMultiLote = 0;
+
+      for (var mDoc in misionesVentas) {
+        var m = mDoc.data();
+        String sku = (m['sku'] ?? '').toString().trim();
+        String ubiMision = (m['ubicacion'] ?? '').toString().toUpperCase().trim();
+        Timestamp? cadMision = m['fechaCaducidad'] as Timestamp?;
+        Timestamp? fechaGen = m['fechaGeneracion'] as Timestamp?;
+
+        var lotesSku = invPorSku[sku] ?? [];
+        int totalTienda = lotesSku.fold(0, (acc, l) => acc + ((l['cantidad'] ?? 0) as int));
+
+        var pisoDisplay = lotesSku
+            .where((l) => !(l['ubicacion'] ?? '').toString().toUpperCase().contains('BODEGA'))
+            .toList();
+        var bodega = lotesSku
+            .where((l) => (l['ubicacion'] ?? '').toString().toUpperCase().contains('BODEGA'))
+            .toList();
+
+        // Verifica si el lote exacto que originó la misión ya quedó en 0
+        bool loteMisionAgotado = !lotesSku.any((l) {
+          String uLote = (l['ubicacion'] ?? '').toString().toUpperCase().trim();
+          Timestamp? cLote = l['fechaCaducidad'] as Timestamp?;
+          return uLote == ubiMision && cLote == cadMision && ((l['cantidad'] ?? 0) as int) > 0;
+        });
+
+        bool esLoteUnicoEnZona = false;
+        if (!ubiMision.contains('BODEGA')) {
+          if (pisoDisplay.length <= 1) esLoteUnicoEnZona = true;
+        } else {
+          if (pisoDisplay.isEmpty && bodega.length <= 1) esLoteUnicoEnZona = true;
+        }
+
+        if (totalTienda == 0) {
+          agotadasCeros.add(mDoc);
+        } else if (esLoteUnicoEnZona || loteMisionAgotado) {
+          loteUnicoOAgotado.add(mDoc);
+        } else {
+          bool esRezagada = fechaGen != null && ahora.difference(fechaGen.toDate()).inHours >= 24;
+          if (esRezagada) {
+            rezagadasMultiLote.add(mDoc);
+          } else {
+            recientesMultiLote++;
+          }
+        }
+      }
+
+      setState(() => _procesando = false);
+
+      if (!mounted) return;
+
+      Future<void> ejecutarDepuracion({required bool incluirRezagadas}) async {
+        setState(() {
+          _procesando = true;
+          _estado = "Totalizando misiones y guardando registros en el historial...";
+        });
+
+        try {
+          var db = FirebaseFirestore.instance;
+          WriteBatch batch = db.batch();
+          int ops = 0;
+
+          Future<void> checkBatch() async {
+            ops++;
+            if (ops >= 400) {
+              await batch.commit();
+              batch = db.batch();
+              ops = 0;
+            }
+          }
+
+          Future<void> cerrarYGuardarHistorial(
+            QueryDocumentSnapshot<RegistroDatos> mDoc,
+            String motivoHistorial,
+            String accionCodigo,
+          ) async {
+            var m = mDoc.data();
+            batch.update(mDoc.reference, {
+              'estado': 'completada',
+              'completadaPor': 'Sistema (Depuración Admin)',
+              'accionRealizada': accionCodigo,
+              'fechaCompletada': FieldValue.serverTimestamp(),
+            });
+            await checkBatch();
+
+            batch.set(_refTienda.collection('historial_tratamientos').doc(), {
+              'sku': m['sku'] ?? 'ND',
+              'ean': m['ean'] ?? m['sku'] ?? 'ND',
+              'descripcion': m['descripcion'] ?? 'ND',
+              'nombreProveedor': m['nombreProveedor'] ?? 'ND',
+              'nombreGpoArticulos': m['nombreGpoArticulos'] ?? 'SIN GRUPO',
+              'ubicacion': m['ubicacion'] ?? 'TIENDA',
+              'cantidadTratada': m['descontado'] ?? 1,
+              'motivo': motivoHistorial,
+              'costoTotal': 0.0,
+              'fechaTratamiento': FieldValue.serverTimestamp(),
+              'usuario': 'Sistema (Depuración Admin)',
+            });
+            await checkBatch();
+          }
+
+          for (var mDoc in agotadasCeros) {
+            await cerrarYGuardarHistorial(
+              mDoc,
+              '✅ Misión Totalizada (Agotado en 0 en Piso y Bodega)',
+              'totalizada_agotado_cero',
+            );
+          }
+
+          for (var mDoc in loteUnicoOAgotado) {
+            await cerrarYGuardarHistorial(
+              mDoc,
+              '✅ Misión Depurada (Lote Único / FIFO Confirmado)',
+              'depurada_lote_unico',
+            );
+          }
+
+          if (incluirRezagadas) {
+            for (var mDoc in rezagadasMultiLote) {
+              await cerrarYGuardarHistorial(
+                mDoc,
+                '⏳ Misión Rezagada Liquidada (Descuento FIFO Automático)',
+                'liquidada_rezagada_fifo',
+              );
+            }
+          }
+
+          if (ops > 0) await batch.commit();
+
+          int totalCerradas = agotadasCeros.length +
+              loteUnicoOAgotado.length +
+              (incluirRezagadas ? rezagadasMultiLote.length : 0);
+
+          setState(() {
+            _procesando = false;
+            _estado = "✅ Depuración guardada en historial ($totalCerradas misiones):\n"
+                "• ${agotadasCeros.length} totalizadas (quedaron en 0 en Bodega y Piso).\n"
+                "• ${loteUnicoOAgotado.length} depuradas (lote único / lote agotado).\n"
+                "${incluirRezagadas ? '• ${rezagadasMultiLote.length} rezagadas (>24h) liquidadas por FIFO.' : '• ${rezagadasMultiLote.length} rezagadas (>24h) conservadas.'}";
+          });
+        } catch (e) {
+          setState(() {
+            _procesando = false;
+            _estado = "Error al guardar depuración:\n$e";
+          });
+        }
+      }
+
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: const Color(0xFF1E1E1E),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: Colors.amber, width: 1.5),
+          ),
+          title: const Row(
+            children: [
+              Icon(Icons.cleaning_services_rounded, color: Colors.amber, size: 22),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Depurar y Totalizar Misiones',
+                  style: TextStyle(color: Colors.amber, fontSize: 15, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Diagnóstico actual de misiones pendientes de ventas:',
+                style: TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                '🔴 Agotadas en ceros (0 en Piso y Bodega): ${agotadasCeros.length}',
+                style: const TextStyle(color: Colors.greenAccent, fontSize: 12, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '🟡 Lote único / Lote de misión agotado: ${loteUnicoOAgotado.length}',
+                style: const TextStyle(color: Colors.cyanAccent, fontSize: 12, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '⏳ Rezagadas (+24h con 2+ lotes): ${rezagadasMultiLote.length}',
+                style: const TextStyle(color: Colors.amberAccent, fontSize: 12, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '🆕 Recientes (<24h con 2+ lotes): $recientesMultiLote',
+                style: const TextStyle(color: Colors.white54, fontSize: 11),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Todas las misiones cerradas se guardarán en el Historial de Tratamientos.',
+                style: TextStyle(color: Colors.white60, fontSize: 11, fontStyle: FontStyle.italic),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('CANCELAR', style: TextStyle(color: Colors.white54)),
+            ),
+            if (agotadasCeros.isNotEmpty || loteUnicoOAgotado.isNotEmpty)
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.cyanAccent, foregroundColor: Colors.black),
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  ejecutarDepuracion(incluirRezagadas: false);
+                },
+                child: Text(
+                  'DEPURAR CEROS Y LOTE ÚNICO (${agotadasCeros.length + loteUnicoOAgotado.length})',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11),
+                ),
+              ),
+            if (rezagadasMultiLote.isNotEmpty)
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.amber, foregroundColor: Colors.black),
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  ejecutarDepuracion(incluirRezagadas: true);
+                },
+                child: Text(
+                  'LIQUIDAR TODO INCL. REZAGADAS (${agotadasCeros.length + loteUnicoOAgotado.length + rezagadasMultiLote.length})',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11),
+                ),
+              ),
+          ],
+        ),
+      );
+    } catch (e) {
+      setState(() {
+        _procesando = false;
+        _estado = "Error al analizar misiones:\n$e";
+      });
+    }
   }
 
   Future<void> _forzarActualizacionAppWeb() async {
@@ -1771,6 +2069,20 @@ class _PantallaAdminState extends State<PantallaAdmin> {
                     SizedBox(height: 50, width: double.infinity, child: ElevatedButton.icon(style: ElevatedButton.styleFrom(backgroundColor: Colors.greenAccent, foregroundColor: Colors.black), icon: const Icon(Icons.point_of_sale), label: const Text('2. SUBIR VENTAS DEL DÍA'), onPressed: _cargarVentasDiariasCSV)),
                     const SizedBox(height: 5),
                     Text(_ultimaCargaVentas, style: const TextStyle(fontSize: 11, color: Colors.amberAccent, fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      height: 40,
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.amberAccent,
+                          side: const BorderSide(color: Colors.amberAccent),
+                        ),
+                        icon: const Icon(Icons.cleaning_services_rounded, size: 17),
+                        label: const Text('DEPURAR Y TOTALIZAR MISIONES', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
+                        onPressed: _depurarMisionesLoteUnico,
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 20),
@@ -1935,7 +2247,6 @@ class _PantallaAdminState extends State<PantallaAdmin> {
                         .where((r) => todasRutas.any((otra) => otra.startsWith('$r > ')))
                         .toList();
 
-                    // Mostrar siempre las ubicaciones de 1er nivel; ocultar solo sub-niveles cuyo padre esté contraído
                     var docsVisibles = docs.where((doc) {
                       String ruta = doc['nombre'].toString();
                       for (String contraida in _ramasContraidas) {
@@ -2062,7 +2373,7 @@ class _PantallaAdminState extends State<PantallaAdmin> {
               const Divider(color: Colors.white24),
               const SizedBox(height: 20),
 
-                            Text('Gestión de Usuarios (${widget.nombreTienda})', style: const TextStyle(fontSize: 18, color: Colors.amber)),
+              Text('Gestión de Usuarios (${widget.nombreTienda})', style: const TextStyle(fontSize: 18, color: Colors.amber)),
               const SizedBox(height: 15),
               Row(
                 children: [
@@ -2120,7 +2431,7 @@ class _PantallaAdminState extends State<PantallaAdmin> {
                           itemCount: snapshot.data!.docs.length,
                           itemBuilder: (context, index) {
                              var doc = snapshot.data!.docs[index];
-                             var data = doc.data() as Map<String, dynamic>;
+                             var data = doc.data() as RegistroDatos;
                              
                              String rol = data['rol'] ?? 'piso';
                              IconData icono = Icons.person;
