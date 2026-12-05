@@ -5,6 +5,9 @@ import '../modelos/selector_jerarquico_ubicacion.dart';
 import 'finanzas.dart';
 import 'sabana.dart';
 
+typedef MapaDoc = Map<String, dynamic>;
+typedef DocSnapMapa = QueryDocumentSnapshot<MapaDoc>;
+
 class PantallaMisiones extends StatefulWidget {
   final String idTiendaGlobal;
   final String usuarioActual;
@@ -68,16 +71,16 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
     return ((fecha.day - 1) ~/ 7) + 1;
   }
 
-  CollectionReference<Map<String, dynamic>> get _refInv =>
+  CollectionReference<MapaDoc> get _refInv =>
       FirebaseFirestore.instance.collection('tiendas').doc(widget.idTiendaGlobal).collection('inventario_activo');
 
-  CollectionReference<Map<String, dynamic>> get _refMisiones =>
+  CollectionReference<MapaDoc> get _refMisiones =>
       FirebaseFirestore.instance.collection('tiendas').doc(widget.idTiendaGlobal).collection('misiones_auditoria');
 
-  CollectionReference<Map<String, dynamic>> get _refHist =>
+  CollectionReference<MapaDoc> get _refHist =>
       FirebaseFirestore.instance.collection('tiendas').doc(widget.idTiendaGlobal).collection('historial_tratamientos');
 
-  int _getPriority(Map<String, dynamic> m) {
+  int _getPriority(MapaDoc m) {
     String msg = (m['mensaje'] ?? '').toString();
     if (msg.contains('CARRITO ABANDONADO')) return 0;
     if (msg.contains('REACTIVACIÓN 15 DÍAS') || m['soloMermaODevolucion'] == true) return 1;
@@ -148,7 +151,7 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
     return const SizedBox.shrink();
   }
 
-  Future<QueryDocumentSnapshot<Map<String, dynamic>>?> _buscarLoteInventario(Map<String, dynamic> m) async {
+  Future<DocSnapMapa?> _buscarLoteInventario(MapaDoc m) async {
     String sku = (m['sku'] ?? '').toString();
     String ubi = (m['ubicacion'] ?? '').toString();
     Timestamp? ts = m['fechaCaducidad'];
@@ -169,7 +172,7 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
   }
 
   void _ejecutarAccionMision(QueryDocumentSnapshot docMision, int prioridad) {
-    var m = docMision.data() as Map<String, dynamic>;
+    var m = docMision.data() as MapaDoc;
     if (prioridad == 0) {
       Navigator.push(context, MaterialPageRoute(builder: (_) => PantallaCarritoTemporal(idTiendaGlobal: widget.idTiendaGlobal, usuarioRegistra: widget.usuarioActual)));
     } else if (prioridad == 1) {
@@ -187,7 +190,7 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
 
   // DESHACER / RESTAURAR MISIÓN DESDE EL HISTORIAL
   void _dialogoDeshacerMision(QueryDocumentSnapshot docMision) {
-    var m = docMision.data() as Map<String, dynamic>;
+    var m = docMision.data() as MapaDoc;
     int cant = m['cantidadAfectada'] ?? m['cantidad'] ?? m['descontado'] ?? 1;
     String ubiOriginal = (m['ubicacion'] ?? 'PISO').toString();
 
@@ -279,7 +282,7 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
     );
   }
 
-  void _dialogoEnviarBodegaACarrito(QueryDocumentSnapshot docMision, Map<String, dynamic> m) async {
+  void _dialogoEnviarBodegaACarrito(QueryDocumentSnapshot docMision, MapaDoc m) async {
     var docInv = await _buscarLoteInventario(m);
     if (!mounted) return;
     if (docInv == null) {
@@ -315,7 +318,7 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
               if (cantDisponible <= cantMover) batch.delete(docInv.reference);
               else batch.update(docInv.reference, {'cantidad': cantDisponible - cantMover});
 
-              var nuevoLote = Map<String, dynamic>.from(dataInv);
+              var nuevoLote = MapaDoc.from(dataInv);
               nuevoLote['cantidad'] = cantMover;
               nuevoLote['ubicacion'] = kUbicacionTransito;
               nuevoLote['ubicacionOrigen'] = dataInv['ubicacion'];
@@ -338,7 +341,7 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
     );
   }
 
-  void _dialogoTratamientoDesdeMision(QueryDocumentSnapshot docMision, Map<String, dynamic> m, {required bool soloMermaODevolucion}) async {
+  void _dialogoTratamientoDesdeMision(QueryDocumentSnapshot docMision, MapaDoc m, {required bool soloMermaODevolucion}) async {
     var docInv = await _buscarLoteInventario(m);
     if (!mounted) return;
     if (docInv == null) {
@@ -458,7 +461,7 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
     );
   }
 
-  void _dialogoValidarArticuloNuevo(QueryDocumentSnapshot docMision, Map<String, dynamic> m) {
+  void _dialogoValidarArticuloNuevo(QueryDocumentSnapshot docMision, MapaDoc m) {
     String codigoOriginal = (m['sku'] ?? '').toString().trim();
     String ubi = JerarquiaUbicacionHelper.formatearRutaVisual(m['ubicacion']?.toString());
     String descActual = (m['descripcion'] ?? '').toString().trim();
@@ -477,8 +480,8 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
     bool autorizadoComoJefe = widget.esJefe ||
         ['JEFE', 'GERENTE', 'DIRECTOR'].contains(widget.rolUsuario.toUpperCase());
 
-    Map<String, dynamic>? datosMaestrosEncontrados;
-    List<Map<String, dynamic>> sugerenciasCatalogo = [];
+    MapaDoc? datosMaestrosEncontrados;
+    List<MapaDoc> sugerenciasCatalogo = [];
     bool buscandoPorNombre = false;
     String mensajeEstado = 'Ingresa el SKU de SAP o escribe parte del nombre abajo y toca la lupa para buscarlo en el catálogo:';
     bool guardando = false;
@@ -526,7 +529,7 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
 
             try {
               var snap = await FirebaseFirestore.instance.collection('maestro_productos').get();
-              Map<String, Map<String, dynamic>> unicosPorSku = {};
+              Map<String, MapaDoc> unicosPorSku = {};
               for (var doc in snap.docs) {
                 var d = doc.data();
                 String s = (d['sku'] ?? '').toString().trim();
@@ -836,8 +839,8 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
     );
   }
 
-  void _dialogoAuditoriaVenta(QueryDocumentSnapshot docMision, Map<String, dynamic> m) async {
-    int pendientes = m['descontado'] ?? 1;
+  void _dialogoAuditoriaVenta(QueryDocumentSnapshot docMision, MapaDoc m) async {
+    int pendientes = (m['descontado'] as num?)?.toInt() ?? 1;
     String ubicacionOriginal = (m['ubicacion'] ?? 'PISO').toString();
     String sku = (m['sku'] ?? '').toString();
 
@@ -852,13 +855,17 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
 
     if (!mounted) return;
 
+    final String kFifoKey = docMismoLote?.id ?? '__FIFO_VIRTUAL__';
+    final Map<String, int> ajustesFisicos = {};
+    bool guardandoAutorizacion = false;
+
     Future<void> abrirDescuentoPorUbicacion({
       required BuildContext parentCtx,
       required String nombreUbicacion,
       required bool esUbicacionOriginalFIFO,
-      QueryDocumentSnapshot<Map<String, dynamic>>? docAlterno,
+      DocSnapMapa? docAlterno,
     }) async {
-      int dispAlterno = docAlterno != null ? (docAlterno.data()['cantidad'] ?? 0) : pendientes;
+      int dispAlterno = docAlterno != null ? ((docAlterno.data()['cantidad'] as num?)?.toInt() ?? 0) : pendientes;
       int maxDescontar = esUbicacionOriginalFIFO
           ? pendientes
           : (dispAlterno < pendientes ? dispAlterno : pendientes);
@@ -873,7 +880,7 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
         if (!esUbicacionOriginalFIFO && docAlterno != null) {
           // 1. Devolver esas piezas al lote FIFO original porque salieron de esta otra mesa
           if (docMismoLote != null) {
-            int cantOrig = docMismoLote.data()['cantidad'] ?? 0;
+            int cantOrig = (docMismoLote.data()['cantidad'] as num?)?.toInt() ?? 0;
             batch.update(docMismoLote.reference, {'cantidad': cantOrig + cant});
           } else {
             batch.set(_refInv.doc(), {
@@ -884,6 +891,8 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
               'fechaCaducidad': m['fechaCaducidad'],
               'nombreProveedor': m['nombreProveedor'] ?? 'ND',
               'nombreGpoArticulos': m['nombreGpoArticulos'] ?? 'SIN GRUPO',
+              'precioVenta': m['precioVenta'] ?? '0',
+              'oh': m['oh'] ?? '0',
               'fechaCaptura': FieldValue.serverTimestamp(),
               'capturista': widget.usuarioActual,
             });
@@ -978,97 +987,466 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
       );
     }
 
-    DateTime? cadOrig = (m['fechaCaducidad'] as Timestamp?)?.toDate();
-    String fOrig = cadOrig != null ? "${cadOrig.day}/${cadOrig.month}/${cadOrig.year}" : "ND";
-    int restOrig = docMismoLote != null ? (docMismoLote.data()['cantidad'] ?? 0) : 0;
+    Future<void> abrirAjusteFisicoLote({
+      required BuildContext parentCtx,
+      required StateSetter setModalState,
+      required String loteKey,
+      required String nombreUbicacion,
+      required int cantidadSistema,
+      required String fechaCadTexto,
+    }) async {
+      int valorInicial = ajustesFisicos[loteKey] ?? cantidadSistema;
+      TextEditingController cantRealCtrl = TextEditingController(text: valorInicial.toString());
 
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1E1E1E),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: Colors.blueAccent, width: 2)),
-        title: const Text('🛒 Auditoría Física de Venta', style: TextStyle(color: Colors.blueAccent, fontWeight: FontWeight.bold, fontSize: 16)),
-        content: SingleChildScrollView(
-          child: Column(
+      await showDialog(
+        context: parentCtx,
+        builder: (subCtx) => AlertDialog(
+          backgroundColor: const Color(0xFF262626),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Colors.amberAccent, width: 1.8)),
+          title: const Row(
+            children: [
+              Icon(Icons.edit_note, color: Colors.amberAccent, size: 22),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text('Ajuste Físico Real', style: TextStyle(color: Colors.amberAccent, fontWeight: FontWeight.bold, fontSize: 15)),
+              ),
+            ],
+          ),
+          content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(m['descripcion'] ?? sku, style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.amber, fontSize: 13)),
-              const SizedBox(height: 2),
-              Text('SKU: $sku', style: const TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold, fontSize: 12)),
-              Text('UPC: ${JerarquiaUbicacionHelper.obtenerUpcVisual(m)}', style: const TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.w600, fontSize: 11)),
-              const SizedBox(height: 6),
-              Text(
-                'Pendiente por validar: $pendientes pza(s) vendida(s) en SAP.',
-                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Mantén presionada (o toca) la ubicación de donde salió la mercancía para elegir cuántas piezas descontar:',
-                style: TextStyle(color: Colors.cyanAccent, fontSize: 11, fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 10),
-              // Tarjeta de la ubicación sugerida por FIFO
-              Card(
-                color: Colors.green.withOpacity(0.15),
-                margin: const EdgeInsets.symmetric(vertical: 4),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: const BorderSide(color: Colors.greenAccent)),
-                child: ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.star, color: Colors.greenAccent, size: 20),
-                  title: Text('$ubicacionOriginal (Sugerido FIFO)', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
-                  subtitle: Text('Cad: $fOrig • Restante en lote: $restOrig pzas', style: const TextStyle(color: Colors.amberAccent, fontSize: 11)),
-                  trailing: const Icon(Icons.touch_app, size: 16, color: Colors.greenAccent),
-                  onTap: () => abrirDescuentoPorUbicacion(parentCtx: ctx, nombreUbicacion: ubicacionOriginal, esUbicacionOriginalFIFO: true),
-                  onLongPress: () => abrirDescuentoPorUbicacion(parentCtx: ctx, nombreUbicacion: ubicacionOriginal, esUbicacionOriginalFIFO: true),
+              Text('📍 $nombreUbicacion', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
+              const SizedBox(height: 3),
+              Text('Cad: $fechaCadTexto • En sistema: $cantidadSistema pza(s)', style: const TextStyle(color: Colors.white70, fontSize: 11)),
+              const SizedBox(height: 12),
+              TextField(
+                controller: cantRealCtrl,
+                keyboardType: TextInputType.number,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'Cantidad física real contada',
+                  helperText: 'Ingresa 0 si el lote ya no existe físicamente',
+                  helperStyle: TextStyle(color: Colors.orangeAccent, fontSize: 10.5),
+                  filled: true,
+                  fillColor: Colors.black45,
+                  border: OutlineInputBorder(),
                 ),
               ),
-              if (otrosLotes.isNotEmpty) ...[
-                const Padding(
-                  padding: EdgeInsets.only(top: 8, bottom: 4),
-                  child: Text('Otras mesas / ubicaciones con este SKU:', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold)),
-                ),
-                ...otrosLotes.map((docAlt) {
-                  var dAlt = docAlt.data();
-                  String ubiAlt = (dAlt['ubicacion'] ?? 'ND').toString();
-                  int cantAlt = dAlt['cantidad'] ?? 0;
-                  DateTime cadAlt = (dAlt['fechaCaducidad'] as Timestamp).toDate();
-                  String fAlt = "${cadAlt.day}/${cadAlt.month}/${cadAlt.year}";
-
-                  return Card(
-                    color: Colors.white10,
-                    margin: const EdgeInsets.symmetric(vertical: 4),
-                    child: ListTile(
-                      dense: true,
-                      leading: const Icon(Icons.swap_calls, color: Colors.cyanAccent, size: 20),
-                      title: Text(ubiAlt, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
-                      subtitle: Text('Cad: $fAlt • Disponible: $cantAlt pzas', style: const TextStyle(color: Colors.amberAccent, fontSize: 11)),
-                      trailing: const Icon(Icons.touch_app, size: 16, color: Colors.cyanAccent),
-                      onTap: () => abrirDescuentoPorUbicacion(
-                        parentCtx: ctx,
-                        nombreUbicacion: ubiAlt,
-                        esUbicacionOriginalFIFO: false,
-                        docAlterno: docAlt,
-                      ),
-                      onLongPress: () => abrirDescuentoPorUbicacion(
-                        parentCtx: ctx,
-                        nombreUbicacion: ubiAlt,
-                        esUbicacionOriginalFIFO: false,
-                        docAlterno: docAlt,
-                      ),
-                    ),
-                  );
-                }),
-              ],
             ],
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(subCtx),
+              child: const Text('CANCELAR', style: TextStyle(color: Colors.white54)),
+            ),
+            if (ajustesFisicos.containsKey(loteKey))
+              TextButton(
+                onPressed: () {
+                  setModalState(() => ajustesFisicos.remove(loteKey));
+                  Navigator.pop(subCtx);
+                },
+                child: Text('RESTAURAR ($cantidadSistema)', style: const TextStyle(color: Colors.cyanAccent, fontSize: 11)),
+              ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.amber, foregroundColor: Colors.black),
+              onPressed: () {
+                int? nuevaCant = int.tryParse(cantRealCtrl.text.trim());
+                if (nuevaCant == null || nuevaCant < 0) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Ingresa una cantidad válida (0 o mayor).'), backgroundColor: Colors.orange),
+                  );
+                  return;
+                }
+                setModalState(() {
+                  if (nuevaCant == cantidadSistema) {
+                    ajustesFisicos.remove(loteKey);
+                  } else {
+                    ajustesFisicos[loteKey] = nuevaCant;
+                  }
+                });
+                Navigator.pop(subCtx);
+              },
+              child: const Text('GUARDAR CONTEO', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('CERRAR', style: TextStyle(color: Colors.white70, fontWeight: FontWeight.bold)),
-          ),
-        ],
+      );
+    }
+
+    Future<void> autorizarYAplicarCambios(BuildContext dialogCtx, StateSetter setModalState) async {
+      setModalState(() => guardandoAutorizacion = true);
+      try {
+        var batch = FirebaseFirestore.instance.batch();
+        List<MapaDoc> resumenAjustes = [];
+
+        if (ajustesFisicos.isNotEmpty) {
+          for (var entry in ajustesFisicos.entries) {
+            int cantReal = entry.value;
+
+            if (entry.key == kFifoKey) {
+              int cantAnterior = docMismoLote != null ? ((docMismoLote.data()['cantidad'] as num?)?.toInt() ?? 0) : 0;
+              double precio = double.tryParse(((docMismoLote?.data()['precioVenta'] ?? m['precioVenta']) ?? 0).toString()) ?? 0.0;
+
+              if (docMismoLote != null) {
+                if (cantReal <= 0) {
+                  batch.delete(docMismoLote.reference);
+                } else {
+                  batch.update(docMismoLote.reference, {
+                    'cantidad': cantReal,
+                    'ultimaAuditoriaFisica': FieldValue.serverTimestamp(),
+                    'auditadoPor': widget.usuarioActual,
+                  });
+                }
+              } else if (cantReal > 0) {
+                batch.set(_refInv.doc(), {
+                  'sku': sku,
+                  'descripcion': m['descripcion'] ?? 'ND',
+                  'ubicacion': ubicacionOriginal,
+                  'cantidad': cantReal,
+                  'fechaCaducidad': m['fechaCaducidad'],
+                  'nombreProveedor': m['nombreProveedor'] ?? 'ND',
+                  'nombreGpoArticulos': m['nombreGpoArticulos'] ?? 'SIN GRUPO',
+                  'precioVenta': m['precioVenta'] ?? '0',
+                  'oh': m['oh'] ?? '0',
+                  'fechaCaptura': FieldValue.serverTimestamp(),
+                  'capturista': widget.usuarioActual,
+                  'ultimaAuditoriaFisica': FieldValue.serverTimestamp(),
+                  'auditadoPor': widget.usuarioActual,
+                });
+              }
+
+              int diferencia = (cantAnterior - cantReal).abs();
+              batch.set(_refHist.doc(), {
+                'sku': sku,
+                'descripcion': m['descripcion'] ?? 'ND',
+                'nombreProveedor': m['nombreProveedor'] ?? 'ND',
+                'nombreGpoArticulos': m['nombreGpoArticulos'] ?? 'SIN GRUPO',
+                'ubicacion': ubicacionOriginal,
+                'cantidadAnterior': cantAnterior,
+                'cantidadRealFisica': cantReal,
+                'cantidadTratada': diferencia,
+                'motivo': cantReal <= 0
+                    ? 'Ajuste Físico Misión (Agotado: $cantAnterior → 0 pzas)'
+                    : 'Ajuste Físico Misión ($cantAnterior → $cantReal pzas)',
+                'costoTotal': diferencia * precio,
+                'fechaTratamiento': FieldValue.serverTimestamp(),
+                'usuario': widget.usuarioActual,
+                'sucursal': widget.idTiendaGlobal,
+              });
+
+              resumenAjustes.add({
+                'ubicacion': ubicacionOriginal,
+                'antes': cantAnterior,
+                'despues': cantReal,
+              });
+            } else {
+              DocSnapMapa? docAlt;
+              for (var d in otrosLotes) {
+                if (d.id == entry.key) {
+                  docAlt = d;
+                  break;
+                }
+              }
+              if (docAlt == null) continue;
+
+              var dAlt = docAlt.data();
+              String ubiAlt = (dAlt['ubicacion'] ?? 'ND').toString();
+              int cantAnterior = (dAlt['cantidad'] as num?)?.toInt() ?? 0;
+              double precio = double.tryParse(((dAlt['precioVenta'] ?? m['precioVenta']) ?? 0).toString()) ?? 0.0;
+
+              if (cantReal <= 0) {
+                batch.delete(docAlt.reference);
+              } else {
+                batch.update(docAlt.reference, {
+                  'cantidad': cantReal,
+                  'ultimaAuditoriaFisica': FieldValue.serverTimestamp(),
+                  'auditadoPor': widget.usuarioActual,
+                });
+              }
+
+              int diferencia = (cantAnterior - cantReal).abs();
+              batch.set(_refHist.doc(), {
+                'sku': sku,
+                'descripcion': dAlt['descripcion'] ?? m['descripcion'] ?? 'ND',
+                'nombreProveedor': dAlt['nombreProveedor'] ?? m['nombreProveedor'] ?? 'ND',
+                'nombreGpoArticulos': dAlt['nombreGpoArticulos'] ?? m['nombreGpoArticulos'] ?? 'SIN GRUPO',
+                'ubicacion': ubiAlt,
+                'cantidadAnterior': cantAnterior,
+                'cantidadRealFisica': cantReal,
+                'cantidadTratada': diferencia,
+                'motivo': cantReal <= 0
+                    ? 'Ajuste Físico Misión (Agotado: $cantAnterior → 0 pzas)'
+                    : 'Ajuste Físico Misión ($cantAnterior → $cantReal pzas)',
+                'costoTotal': diferencia * precio,
+                'fechaTratamiento': FieldValue.serverTimestamp(),
+                'usuario': widget.usuarioActual,
+                'sucursal': widget.idTiendaGlobal,
+              });
+
+              resumenAjustes.add({
+                'ubicacion': ubiAlt,
+                'antes': cantAnterior,
+                'despues': cantReal,
+              });
+            }
+          }
+
+          batch.update(docMision.reference, {
+            'estado': 'completada',
+            'completadaPor': widget.usuarioActual,
+            'accionRealizada': 'ajuste_fisico_autorizado',
+            'fechaCompletada': FieldValue.serverTimestamp(),
+            'ajustesFisicosAplicados': resumenAjustes,
+          });
+        } else {
+          batch.update(docMision.reference, {
+            'estado': 'completada',
+            'completadaPor': widget.usuarioActual,
+            'accionRealizada': 'autorizado_fifo',
+            'fechaCompletada': FieldValue.serverTimestamp(),
+          });
+        }
+
+        await batch.commit();
+        if (mounted) {
+          Navigator.pop(dialogCtx);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                ajustesFisicos.isNotEmpty
+                    ? '✅ Autorizado en ${widget.idTiendaGlobal}: ${ajustesFisicos.length} lote(s) actualizados en Sábana e Inventario y misión completada.'
+                    : '✅ Misión autorizada y completada en ${widget.idTiendaGlobal}.',
+              ),
+              backgroundColor: Colors.green,
+            ),
+          );
+        }
+      } catch (e) {
+        setModalState(() => guardandoAutorizacion = false);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('❌ Error al autorizar: $e'), backgroundColor: Colors.redAccent),
+          );
+        }
+      }
+    }
+
+    DateTime? cadOrig = (m['fechaCaducidad'] as Timestamp?)?.toDate();
+    String fOrig = cadOrig != null ? "${cadOrig.day}/${cadOrig.month}/${cadOrig.year}" : "ND";
+    int restOrig = docMismoLote != null ? ((docMismoLote.data()['cantidad'] as num?)?.toInt() ?? 0) : 0;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setModalState) {
+          int? ajusteFifo = ajustesFisicos[kFifoKey];
+          bool tieneAjusteFifo = ajusteFifo != null;
+
+          return AlertDialog(
+            backgroundColor: const Color(0xFF1E1E1E),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: Colors.blueAccent, width: 2)),
+            title: const Text('🛒 Auditoría Física de Venta', style: TextStyle(color: Colors.blueAccent, fontWeight: FontWeight.bold, fontSize: 16)),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(m['descripcion'] ?? sku, style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.amber, fontSize: 13)),
+                  const SizedBox(height: 2),
+                  Text('SKU: $sku', style: const TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold, fontSize: 12)),
+                  Text('UPC: ${JerarquiaUbicacionHelper.obtenerUpcVisual(m)}', style: const TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.w600, fontSize: 11)),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Pendiente por validar: $pendientes pza(s) vendida(s) en SAP.',
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    '• Toca un lote para descontar venta.\n• Mantén presionado un lote para corregir su existencia física real y luego toca AUTORIZAR.',
+                    style: TextStyle(color: Colors.cyanAccent, fontSize: 11, fontWeight: FontWeight.w600),
+                  ),
+                  if (ajustesFisicos.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: Colors.amber.withOpacity(0.14),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: Colors.amberAccent),
+                      ),
+                      child: Text(
+                        '📝 ${ajustesFisicos.length} ajuste(s) físico(s) listos para aplicar solo en ${widget.idTiendaGlobal}. Pulsa AUTORIZAR para confirmar en Sábana.',
+                        style: const TextStyle(color: Colors.amberAccent, fontSize: 11, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  Card(
+                    color: tieneAjusteFifo
+                        ? (ajusteFifo == 0 ? Colors.red.withOpacity(0.18) : Colors.amber.withOpacity(0.16))
+                        : Colors.green.withOpacity(0.15),
+                    margin: const EdgeInsets.symmetric(vertical: 4),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      side: BorderSide(
+                        color: tieneAjusteFifo
+                            ? (ajusteFifo == 0 ? Colors.redAccent : Colors.amberAccent)
+                            : Colors.greenAccent,
+                        width: tieneAjusteFifo ? 1.8 : 1.0,
+                      ),
+                    ),
+                    child: ListTile(
+                      dense: true,
+                      leading: Icon(
+                        tieneAjusteFifo ? Icons.edit_note : Icons.star,
+                        color: tieneAjusteFifo
+                            ? (ajusteFifo == 0 ? Colors.redAccent : Colors.amberAccent)
+                            : Colors.greenAccent,
+                        size: 22,
+                      ),
+                      title: Text('$ubicacionOriginal (Sugerido FIFO)', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Cad: $fOrig • En sistema: $restOrig pzas', style: const TextStyle(color: Colors.amberAccent, fontSize: 11)),
+                          if (tieneAjusteFifo)
+                            Text(
+                              ajusteFifo == 0
+                                  ? '✏️ Real: $restOrig → 0 pzas (Se eliminará al Autorizar)'
+                                  : '✏️ Real: $restOrig → $ajusteFifo pzas (Pendiente de Autorizar)',
+                              style: TextStyle(
+                                color: ajusteFifo == 0 ? Colors.redAccent : Colors.greenAccent,
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                        ],
+                      ),
+                      trailing: const Icon(Icons.touch_app, size: 16, color: Colors.greenAccent),
+                      onTap: guardandoAutorizacion
+                          ? null
+                          : () => abrirDescuentoPorUbicacion(
+                                parentCtx: ctx,
+                                nombreUbicacion: ubicacionOriginal,
+                                esUbicacionOriginalFIFO: true,
+                              ),
+                      onLongPress: guardandoAutorizacion
+                          ? null
+                          : () => abrirAjusteFisicoLote(
+                                parentCtx: ctx,
+                                setModalState: setModalState,
+                                loteKey: kFifoKey,
+                                nombreUbicacion: ubicacionOriginal,
+                                cantidadSistema: restOrig,
+                                fechaCadTexto: fOrig,
+                              ),
+                    ),
+                  ),
+                  if (otrosLotes.isNotEmpty) ...[
+                    const Padding(
+                      padding: EdgeInsets.only(top: 8, bottom: 4),
+                      child: Text('Otras mesas / ubicaciones con este SKU:', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold)),
+                    ),
+                    ...otrosLotes.map((docAlt) {
+                      var dAlt = docAlt.data();
+                      String ubiAlt = (dAlt['ubicacion'] ?? 'ND').toString();
+                      int cantAlt = (dAlt['cantidad'] as num?)?.toInt() ?? 0;
+                      DateTime? cadAlt = (dAlt['fechaCaducidad'] as Timestamp?)?.toDate();
+                      String fAlt = cadAlt != null ? "${cadAlt.day}/${cadAlt.month}/${cadAlt.year}" : "ND";
+                      int? ajusteAlt = ajustesFisicos[docAlt.id];
+                      bool tieneAjusteAlt = ajusteAlt != null;
+
+                      return Card(
+                        color: tieneAjusteAlt
+                            ? (ajusteAlt == 0 ? Colors.red.withOpacity(0.18) : Colors.amber.withOpacity(0.16))
+                            : Colors.white10,
+                        margin: const EdgeInsets.symmetric(vertical: 4),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          side: BorderSide(
+                            color: tieneAjusteAlt
+                                ? (ajusteAlt == 0 ? Colors.redAccent : Colors.amberAccent)
+                                : Colors.white12,
+                            width: tieneAjusteAlt ? 1.8 : 1.0,
+                          ),
+                        ),
+                        child: ListTile(
+                          dense: true,
+                          leading: Icon(
+                            tieneAjusteAlt ? Icons.edit_note : Icons.swap_calls,
+                            color: tieneAjusteAlt
+                                ? (ajusteAlt == 0 ? Colors.redAccent : Colors.amberAccent)
+                                : Colors.cyanAccent,
+                            size: 20,
+                          ),
+                          title: Text(ubiAlt, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Cad: $fAlt • En sistema: $cantAlt pzas', style: const TextStyle(color: Colors.amberAccent, fontSize: 11)),
+                              if (tieneAjusteAlt)
+                                Text(
+                                  ajusteAlt == 0
+                                      ? '✏️ Real: $cantAlt → 0 pzas (Se eliminará al Autorizar)'
+                                      : '✏️ Real: $cantAlt → $ajusteAlt pzas (Pendiente de Autorizar)',
+                                  style: TextStyle(
+                                    color: ajusteAlt == 0 ? Colors.redAccent : Colors.greenAccent,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                            ],
+                          ),
+                          trailing: const Icon(Icons.touch_app, size: 16, color: Colors.cyanAccent),
+                          onTap: guardandoAutorizacion
+                              ? null
+                              : () => abrirDescuentoPorUbicacion(
+                                    parentCtx: ctx,
+                                    nombreUbicacion: ubiAlt,
+                                    esUbicacionOriginalFIFO: false,
+                                    docAlterno: docAlt,
+                                  ),
+                          onLongPress: guardandoAutorizacion
+                              ? null
+                              : () => abrirAjusteFisicoLote(
+                                    parentCtx: ctx,
+                                    setModalState: setModalState,
+                                    loteKey: docAlt.id,
+                                    nombreUbicacion: ubiAlt,
+                                    cantidadSistema: cantAlt,
+                                    fechaCadTexto: fAlt,
+                                  ),
+                        ),
+                      );
+                    }),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: guardandoAutorizacion ? null : () => Navigator.pop(ctx),
+                child: const Text('CERRAR', style: TextStyle(color: Colors.white70, fontWeight: FontWeight.bold)),
+              ),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: ajustesFisicos.isNotEmpty ? Colors.amber : Colors.greenAccent,
+                  foregroundColor: Colors.black,
+                ),
+                icon: guardandoAutorizacion
+                    ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
+                    : const Icon(Icons.verified, size: 18),
+                label: Text(
+                  ajustesFisicos.isNotEmpty ? 'AUTORIZAR (${ajustesFisicos.length})' : 'AUTORIZAR',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                ),
+                onPressed: guardandoAutorizacion ? null : () => autorizarYAplicarCambios(ctx, setModalState),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1088,19 +1466,16 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
       int misionesNuevas = 0;
       int misionesAutocerradas = 0;
 
-      // 1. AUTO-CONCILIACIÓN CON SÁBANA Y TRASVASE:
-      // Revisar si alguna misión pendiente (Bodega 90d, 45d, 15d o Carrito) ya fue atendida desde Trasvase o Sábana
       for (var mDoc in misionesPendSnap.docs) {
         var m = mDoc.data();
         int prio = _getPriority(m);
-        if (prio == 4) continue; // Las de venta SAP se validan manualmente en piso
+        if (prio == 4) continue;
 
         String mSku = (m['sku'] ?? '').toString();
         String mUbi = (m['ubicacion'] ?? '').toString();
         Timestamp? mTs = m['fechaCaducidad'];
 
         if (prio == 0) {
-          // Carrito abandonado: verificar si sigue en EN TRÁNSITO
           bool sigueEnCarrito = snapshot.docs.any((d) {
             var data = d.data();
             return (data['ubicacion'] ?? '') == kUbicacionTransito && (data['sku'] ?? '') == mSku;
@@ -1115,9 +1490,8 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
           continue;
         }
 
-        // Buscar si el lote sigue existiendo con esa misma fecha de caducidad
-        QueryDocumentSnapshot<Map<String, dynamic>>? loteMismaUbicacion;
-        QueryDocumentSnapshot<Map<String, dynamic>>? loteEnPiso;
+        DocSnapMapa? loteMismaUbicacion;
+        DocSnapMapa? loteEnPiso;
 
         for (var d in snapshot.docs) {
           var data = d.data();
@@ -1138,7 +1512,6 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
         }
 
         if (prio == 2) {
-          // Política Bodega 90 días: si ya no está en esa bodega (porque se trasvasó a piso o carrito), se autocompleta
           if (loteMismaUbicacion == null) {
             batch.update(mDoc.reference, {
               'estado': 'completada',
@@ -1148,7 +1521,6 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
             misionesAutocerradas++;
           }
         } else if (prio == 1 || prio == 3) {
-          // Caducidad 45d o 15d: si ya se le dio salida total en Sábana, se autocompleta; si se movió de mueble, actualiza su ubicación
           if (loteMismaUbicacion == null) {
             if (loteEnPiso != null) {
               batch.update(mDoc.reference, {
@@ -1163,7 +1535,6 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
               misionesAutocerradas++;
             }
           } else {
-            // Si en la Sábana ya le aplicaron Promoción a una de 45d, cerrar la misión de 45d
             if (prio == 3 && loteMismaUbicacion.data()['enPromocion'] == true) {
               batch.update(mDoc.reference, {
                 'estado': 'completada',
@@ -1176,7 +1547,6 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
         }
       }
 
-      // 2. GENERAR NUEVAS MISIONES SI HAY LOTES QUE ENTRARON EN RIESGO O SON "ARTÍCULO NUEVO" SIN MATCH
       Set<String> codigosConMisionArtNuevoActiva = misionesPendSnap.docs
           .where((m) => _getPriority(m.data()) == 5)
           .map((m) => (m.data()['sku'] ?? '').toString().trim())
@@ -1314,7 +1684,6 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
           ),
         ),
         actions: [
-
           IconButton(
             icon: _actualizando ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.amber)) : const Icon(Icons.refresh, color: Colors.amber),
             onPressed: _actualizando ? null : _generarMisionesAutomaticas,
@@ -1323,39 +1692,38 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
       ),
       body: Column(
         children: [
-          // Pestañas: Pendientes vs Historial de Misiones (Se ocultan junto con los filtros)
           if (!_filtrosOcultosMisiones)
             Container(
               color: Colors.black,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: !_verHistorial ? Colors.amber : Colors.white10,
-                      foregroundColor: !_verHistorial ? Colors.black : Colors.white70,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: !_verHistorial ? Colors.amber : Colors.white10,
+                        foregroundColor: !_verHistorial ? Colors.black : Colors.white70,
+                      ),
+                      icon: const Icon(Icons.assignment_late, size: 16),
+                      label: const Text('PENDIENTES', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
+                      onPressed: () => setState(() => _verHistorial = false),
                     ),
-                    icon: const Icon(Icons.assignment_late, size: 16),
-                    label: const Text('PENDIENTES', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
-                    onPressed: () => setState(() => _verHistorial = false),
                   ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: _verHistorial ? Colors.amber : Colors.white10,
-                      foregroundColor: _verHistorial ? Colors.black : Colors.white70,
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _verHistorial ? Colors.amber : Colors.white10,
+                        foregroundColor: _verHistorial ? Colors.black : Colors.white70,
+                      ),
+                      icon: const Icon(Icons.history, size: 16),
+                      label: const Text('HISTORIAL (DESHACER)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
+                      onPressed: () => setState(() => _verHistorial = true),
                     ),
-                    icon: const Icon(Icons.history, size: 16),
-                    label: const Text('HISTORIAL (DESHACER)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
-                    onPressed: () => setState(() => _verHistorial = true),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
           Expanded(
             child: RefreshIndicator(
               color: Colors.amber,
@@ -1371,7 +1739,7 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
                   List<int> aniosHistDisponibles = {hoy.year, corte3Meses.year}.toList()..sort((a, b) => b.compareTo(a));
 
                   var baseDocs = snapshot.data!.docs.where((doc) {
-                    var d = doc.data() as Map<String, dynamic>;
+                    var d = doc.data() as MapaDoc;
                     if (d['estado'] != estadoBuscado) return false;
                     if (_verHistorial) {
                       Timestamp? ts = d['fechaGeneracion'] ?? d['fechaCaducidad'];
@@ -1383,14 +1751,14 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
                   }).toList();
 
                   var provsDisponibles = baseDocs
-                      .map((d) => ((d.data() as Map<String, dynamic>)['nombreProveedor'] ?? 'ND').toString())
+                      .map((d) => ((d.data() as MapaDoc)['nombreProveedor'] ?? 'ND').toString())
                       .toSet()
                       .toList()
                     ..sort();
 
                   Map<String, int> conteoPorUbicacionMision = {};
                   for (var doc in baseDocs) {
-                    String u = ((doc.data() as Map<String, dynamic>)['ubicacion'] ?? 'ND').toString().trim();
+                    String u = ((doc.data() as MapaDoc)['ubicacion'] ?? 'ND').toString().trim();
                     if (u.isNotEmpty) {
                       conteoPorUbicacionMision[u] = (conteoPorUbicacionMision[u] ?? 0) + 1;
                     }
@@ -1398,7 +1766,7 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
                   var mueblesDisponibles = JerarquiaUbicacionHelper.ordenarRutasPorJerarquia(conteoPorUbicacionMision.keys);
 
                   var listaFiltrada = baseDocs.where((doc) {
-                    var d = doc.data() as Map<String, dynamic>;
+                    var d = doc.data() as MapaDoc;
                     String p = (d['nombreProveedor'] ?? 'ND').toString();
                     String u = (d['ubicacion'] ?? 'ND').toString();
                     bool okProv = _filtroProveedorMision == null || p == _filtroProveedorMision;
@@ -1436,8 +1804,8 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
                   }).toList();
 
                   listaFiltrada.sort((a, b) {
-                    var dA = a.data() as Map<String, dynamic>;
-                    var dB = b.data() as Map<String, dynamic>;
+                    var dA = a.data() as MapaDoc;
+                    var dB = b.data() as MapaDoc;
                     if (!_verHistorial) {
                       int pA = _getPriority(dA);
                       int pB = _getPriority(dB);
@@ -1503,186 +1871,183 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
                                       child: Column(
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
-
-                              if (_verHistorial) ...[
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    const Text(
-                                      '⚡ Historial limitado a 3 meses (Máx. 100 misiones)',
-                                      style: TextStyle(color: Colors.cyanAccent, fontSize: 11, fontWeight: FontWeight.bold),
-                                    ),
-                                    if (hayFiltrosActivos)
-                                      TextButton.icon(
-                                        style: TextButton.styleFrom(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                          minimumSize: Size.zero,
-                                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                        ),
-                                        icon: const Icon(Icons.refresh, color: Colors.amberAccent, size: 14),
-                                        label: const Text('Restaurar Mes', style: TextStyle(color: Colors.amberAccent, fontSize: 11, fontWeight: FontWeight.bold)),
-                                        onPressed: () => setState(() {
-                                          _filtroProveedorMision = null;
-                                          _filtroMuebleMision = null;
-                                          _filtroTipoMision = null;
-                                          _anioFiltroHistMision = hoy.year;
-                                          _mesFiltroHistMision = hoy.month;
-                                          _semanaFiltroHistMision = null;
-                                        }),
-                                      ),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
+                                          if (_verHistorial) ...[
+                                            Row(
+                                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                              children: [
+                                                const Text(
+                                                  '⚡ Historial limitado a 3 meses (Máx. 100 misiones)',
+                                                  style: TextStyle(color: Colors.cyanAccent, fontSize: 11, fontWeight: FontWeight.bold),
+                                                ),
+                                                if (hayFiltrosActivos)
+                                                  TextButton.icon(
+                                                    style: TextButton.styleFrom(
+                                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                      minimumSize: Size.zero,
+                                                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                                    ),
+                                                    icon: const Icon(Icons.refresh, color: Colors.amberAccent, size: 14),
+                                                    label: const Text('Restaurar Mes', style: TextStyle(color: Colors.amberAccent, fontSize: 11, fontWeight: FontWeight.bold)),
+                                                    onPressed: () => setState(() {
+                                                      _filtroProveedorMision = null;
+                                                      _filtroMuebleMision = null;
+                                                      _filtroTipoMision = null;
+                                                      _anioFiltroHistMision = hoy.year;
+                                                      _mesFiltroHistMision = hoy.month;
+                                                      _semanaFiltroHistMision = null;
+                                                    }),
+                                                  ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 6),
+                                            Row(
+                                              children: [
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                                    children: [
+                                                      const Padding(
+                                                        padding: EdgeInsets.only(left: 4, bottom: 3),
+                                                        child: Text('Filtro Año', style: TextStyle(fontSize: 10, color: Colors.amber, fontWeight: FontWeight.bold)),
+                                                      ),
+                                                      Container(
+                                                        height: 40,
+                                                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                                                        decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(10), border: Border.all(color: Colors.white12)),
+                                                        child: DropdownButtonHideUnderline(
+                                                          child: DropdownButton<int?>(
+                                                            isExpanded: true,
+                                                            dropdownColor: const Color(0xFF2C2C2C),
+                                                            value: aniosHistDisponibles.contains(_anioFiltroHistMision) ? _anioFiltroHistMision : null,
+                                                            items: [
+                                                              const DropdownMenuItem(value: null, child: Text('Año: Últimos 3 meses', style: TextStyle(fontSize: 12, color: Colors.greenAccent, fontWeight: FontWeight.bold))),
+                                                              ...aniosHistDisponibles.map((a) => DropdownMenuItem(value: a, child: Text('📅 Año $a', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)))),
+                                                            ],
+                                                            onChanged: (v) => setState(() => _anioFiltroHistMision = v),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 8),
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                                    children: [
+                                                      const Padding(
+                                                        padding: EdgeInsets.only(left: 4, bottom: 3),
+                                                        child: Text('Filtro Mes', style: TextStyle(fontSize: 10, color: Colors.amber, fontWeight: FontWeight.bold)),
+                                                      ),
+                                                      Container(
+                                                        height: 40,
+                                                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                                                        decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(10), border: Border.all(color: Colors.white12)),
+                                                        child: DropdownButtonHideUnderline(
+                                                          child: DropdownButton<int?>(
+                                                            isExpanded: true,
+                                                            dropdownColor: const Color(0xFF2C2C2C),
+                                                            value: _mesFiltroHistMision,
+                                                            items: [
+                                                              const DropdownMenuItem(value: null, child: Text('Mes: Últimos 3 meses', style: TextStyle(fontSize: 12, color: Colors.greenAccent, fontWeight: FontWeight.bold))),
+                                                              ..._nombresMesesMision.entries.map((e) => DropdownMenuItem(value: e.key, child: Text('📅 ${e.value}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)))),
+                                                            ],
+                                                            onChanged: (v) => setState(() {
+                                                              _mesFiltroHistMision = v;
+                                                              if (v == null) _semanaFiltroHistMision = null;
+                                                            }),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 6),
+                                            const Padding(
+                                              padding: EdgeInsets.only(left: 4, bottom: 3),
+                                              child: Text('Filtro Semana del Mes', style: TextStyle(fontSize: 10, color: Colors.amber, fontWeight: FontWeight.bold)),
+                                            ),
+                                            Container(
+                                              height: 40,
+                                              padding: const EdgeInsets.symmetric(horizontal: 10),
+                                              decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(10), border: Border.all(color: Colors.white12)),
+                                              child: DropdownButtonHideUnderline(
+                                                child: DropdownButton<int?>(
+                                                  isExpanded: true,
+                                                  dropdownColor: const Color(0xFF2C2C2C),
+                                                  value: _semanaFiltroHistMision,
+                                                  items: const [
+                                                    DropdownMenuItem(value: null, child: Text('Semana: Todas las semanas del mes', style: TextStyle(fontSize: 12, color: Colors.greenAccent, fontWeight: FontWeight.bold))),
+                                                    DropdownMenuItem(value: 1, child: Text('Semana 1 (Días 1 al 7)', style: TextStyle(fontSize: 12))),
+                                                    DropdownMenuItem(value: 2, child: Text('Semana 2 (Días 8 al 14)', style: TextStyle(fontSize: 12))),
+                                                    DropdownMenuItem(value: 3, child: Text('Semana 3 (Días 15 al 21)', style: TextStyle(fontSize: 12))),
+                                                    DropdownMenuItem(value: 4, child: Text('Semana 4 (Días 22 al 28)', style: TextStyle(fontSize: 12))),
+                                                    DropdownMenuItem(value: 5, child: Text('Semana 5 (Días 29 al 31)', style: TextStyle(fontSize: 12))),
+                                                  ],
+                                                  onChanged: (v) => setState(() => _semanaFiltroHistMision = v),
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(height: 6),
+                                          ],
+                                          TextField(
+                                            controller: _busquedaMisionCtrl,
+                                            decoration: InputDecoration(
+                                              hintText: '💬 Buscar SKU, UPC o frase IA (ej. "bodega enero", "< 15 dias")...',
+                                              hintStyle: const TextStyle(fontSize: 11, color: Colors.white54),
+                                              prefixIcon: const Icon(Icons.search, color: Colors.amber, size: 18),
+                                              suffixIcon: _busquedaMision.isNotEmpty
+                                                  ? IconButton(
+                                                      icon: const Icon(Icons.clear, size: 16, color: Colors.white54),
+                                                      onPressed: () {
+                                                        _busquedaMisionCtrl.clear();
+                                                        setState(() => _busquedaMision = '');
+                                                      },
+                                                    )
+                                                  : null,
+                                              filled: true,
+                                              fillColor: Colors.white10,
+                                              isDense: true,
+                                              contentPadding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
+                                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
+                                            ),
+                                            onChanged: (val) => setState(() => _busquedaMision = val),
+                                          ),
+                                          const SizedBox(height: 6),
                                           const Padding(
                                             padding: EdgeInsets.only(left: 4, bottom: 3),
-                                            child: Text('Filtro Año', style: TextStyle(fontSize: 10, color: Colors.amber, fontWeight: FontWeight.bold)),
+                                            child: Text('Filtro Tipo de Misión', style: TextStyle(fontSize: 10, color: Colors.amber, fontWeight: FontWeight.bold)),
                                           ),
                                           Container(
-                                            height: 40,
-                                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                                            decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(10), border: Border.all(color: Colors.white12)),
+                                            height: 42,
+                                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                                            decoration: BoxDecoration(
+                                              color: Colors.white10,
+                                              borderRadius: BorderRadius.circular(10),
+                                              border: Border.all(color: _filtroTipoMision != null ? Colors.amber : Colors.white12),
+                                            ),
                                             child: DropdownButtonHideUnderline(
                                               child: DropdownButton<int?>(
                                                 isExpanded: true,
                                                 dropdownColor: const Color(0xFF2C2C2C),
-                                                value: aniosHistDisponibles.contains(_anioFiltroHistMision) ? _anioFiltroHistMision : null,
-                                                items: [
-                                                  const DropdownMenuItem(value: null, child: Text('Año: Últimos 3 meses', style: TextStyle(fontSize: 12, color: Colors.greenAccent, fontWeight: FontWeight.bold))),
-                                                  ...aniosHistDisponibles.map((a) => DropdownMenuItem(value: a, child: Text('📅 Año $a', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)))),
+                                                value: _filtroTipoMision,
+                                                hint: const Text('Tipo de Misión', style: TextStyle(fontSize: 12, color: Colors.white54)),
+                                                items: const [
+                                                  DropdownMenuItem(value: null, child: Text('📋 Tipo: Todas las Misiones', style: TextStyle(fontSize: 12, color: Colors.amberAccent, fontWeight: FontWeight.bold))),
+                                                  DropdownMenuItem(value: 0, child: Text('🛒 Carrito Abandonado', style: TextStyle(fontSize: 12, color: Colors.deepOrangeAccent, fontWeight: FontWeight.bold))),
+                                                  DropdownMenuItem(value: 1, child: Text('🔥 Crítico ≤ 15 Días (Reactivación)', style: TextStyle(fontSize: 12, color: Colors.redAccent, fontWeight: FontWeight.bold))),
+                                                  DropdownMenuItem(value: 2, child: Text('🚨 Política Bodega (90 Días)', style: TextStyle(fontSize: 12, color: Colors.pinkAccent, fontWeight: FontWeight.bold))),
+                                                  DropdownMenuItem(value: 3, child: Text('⚠️ Caducidad Cercana (45 Días)', style: TextStyle(fontSize: 12, color: Colors.orangeAccent, fontWeight: FontWeight.bold))),
+                                                  DropdownMenuItem(value: 4, child: Text('🛒 Descontar Venta (SAP)', style: TextStyle(fontSize: 12, color: Colors.blueAccent, fontWeight: FontWeight.bold))),
+                                                  DropdownMenuItem(value: 5, child: Text('🔎 Validar Artículo Nuevo (Sin Match)', style: TextStyle(fontSize: 12, color: Colors.purpleAccent, fontWeight: FontWeight.bold))),
                                                 ],
-                                                onChanged: (v) => setState(() => _anioFiltroHistMision = v),
+                                                onChanged: (v) => setState(() => _filtroTipoMision = v),
                                               ),
                                             ),
                                           ),
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          const Padding(
-                                            padding: EdgeInsets.only(left: 4, bottom: 3),
-                                            child: Text('Filtro Mes', style: TextStyle(fontSize: 10, color: Colors.amber, fontWeight: FontWeight.bold)),
-                                          ),
-                                          Container(
-                                            height: 40,
-                                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                                            decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(10), border: Border.all(color: Colors.white12)),
-                                            child: DropdownButtonHideUnderline(
-                                              child: DropdownButton<int?>(
-                                                isExpanded: true,
-                                                dropdownColor: const Color(0xFF2C2C2C),
-                                                value: _mesFiltroHistMision,
-                                                items: [
-                                                  const DropdownMenuItem(value: null, child: Text('Mes: Últimos 3 meses', style: TextStyle(fontSize: 12, color: Colors.greenAccent, fontWeight: FontWeight.bold))),
-                                                  ..._nombresMesesMision.entries.map((e) => DropdownMenuItem(value: e.key, child: Text('📅 ${e.value}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)))),
-                                                ],
-                                                onChanged: (v) => setState(() {
-                                                  _mesFiltroHistMision = v;
-                                                  if (v == null) _semanaFiltroHistMision = null;
-                                                }),
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                const Padding(
-                                  padding: EdgeInsets.only(left: 4, bottom: 3),
-                                  child: Text('Filtro Semana del Mes', style: TextStyle(fontSize: 10, color: Colors.amber, fontWeight: FontWeight.bold)),
-                                ),
-                                Container(
-                                  height: 40,
-                                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                                  decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(10), border: Border.all(color: Colors.white12)),
-                                  child: DropdownButtonHideUnderline(
-                                    child: DropdownButton<int?>(
-                                      isExpanded: true,
-                                      dropdownColor: const Color(0xFF2C2C2C),
-                                      value: _semanaFiltroHistMision,
-                                      items: const [
-                                        DropdownMenuItem(value: null, child: Text('Semana: Todas las semanas del mes', style: TextStyle(fontSize: 12, color: Colors.greenAccent, fontWeight: FontWeight.bold))),
-                                        DropdownMenuItem(value: 1, child: Text('Semana 1 (Días 1 al 7)', style: TextStyle(fontSize: 12))),
-                                        DropdownMenuItem(value: 2, child: Text('Semana 2 (Días 8 al 14)', style: TextStyle(fontSize: 12))),
-                                        DropdownMenuItem(value: 3, child: Text('Semana 3 (Días 15 al 21)', style: TextStyle(fontSize: 12))),
-                                        DropdownMenuItem(value: 4, child: Text('Semana 4 (Días 22 al 28)', style: TextStyle(fontSize: 12))),
-                                        DropdownMenuItem(value: 5, child: Text('Semana 5 (Días 29 al 31)', style: TextStyle(fontSize: 12))),
-                                      ],
-                                      onChanged: (v) => setState(() => _semanaFiltroHistMision = v),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                              ],
-                              TextField(
-                                controller: _busquedaMisionCtrl,
-                                decoration: InputDecoration(
-                                  hintText: '💬 Buscar SKU, UPC o frase IA (ej. "bodega enero", "< 15 dias")...',
-                                  hintStyle: const TextStyle(fontSize: 11, color: Colors.white54),
-                                  prefixIcon: const Icon(Icons.search, color: Colors.amber, size: 18),
-                                  suffixIcon: _busquedaMision.isNotEmpty
-                                      ? IconButton(
-                                          icon: const Icon(Icons.clear, size: 16, color: Colors.white54),
-                                          onPressed: () {
-                                            _busquedaMisionCtrl.clear();
-                                            setState(() => _busquedaMision = '');
-                                          },
-                                        )
-                                      : null,
-                                  filled: true,
-                                  fillColor: Colors.white10,
-                                  isDense: true,
-                                  contentPadding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
-                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
-                                ),
-                                onChanged: (val) => setState(() => _busquedaMision = val),
-                              ),
-                              const SizedBox(height: 6),
-                              // RENGLÓN 1: TIPO DE MISIÓN (100% ANCHO)
-                              const Padding(
-                                padding: EdgeInsets.only(left: 4, bottom: 3),
-                                child: Text('Filtro Tipo de Misión', style: TextStyle(fontSize: 10, color: Colors.amber, fontWeight: FontWeight.bold)),
-                              ),
-                              Container(
-                                height: 42,
-                                padding: const EdgeInsets.symmetric(horizontal: 12),
-                                decoration: BoxDecoration(
-                                  color: Colors.white10,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(color: _filtroTipoMision != null ? Colors.amber : Colors.white12),
-                                ),
-                                child: DropdownButtonHideUnderline(
-                                  child: DropdownButton<int?>(
-                                    isExpanded: true,
-                                    dropdownColor: const Color(0xFF2C2C2C),
-                                    value: _filtroTipoMision,
-                                    hint: const Text('Tipo de Misión', style: TextStyle(fontSize: 12, color: Colors.white54)),
-                                    items: const [
-                                      DropdownMenuItem(value: null, child: Text('📋 Tipo: Todas las Misiones', style: TextStyle(fontSize: 12, color: Colors.amberAccent, fontWeight: FontWeight.bold))),
-                                      DropdownMenuItem(value: 0, child: Text('🛒 Carrito Abandonado', style: TextStyle(fontSize: 12, color: Colors.deepOrangeAccent, fontWeight: FontWeight.bold))),
-                                      DropdownMenuItem(value: 1, child: Text('🔥 Crítico ≤ 15 Días (Reactivación)', style: TextStyle(fontSize: 12, color: Colors.redAccent, fontWeight: FontWeight.bold))),
-                                      DropdownMenuItem(value: 2, child: Text('🚨 Política Bodega (90 Días)', style: TextStyle(fontSize: 12, color: Colors.pinkAccent, fontWeight: FontWeight.bold))),
-                                      DropdownMenuItem(value: 3, child: Text('⚠️ Caducidad Cercana (45 Días)', style: TextStyle(fontSize: 12, color: Colors.orangeAccent, fontWeight: FontWeight.bold))),
-                                      DropdownMenuItem(value: 4, child: Text('🛒 Descontar Venta (SAP)', style: TextStyle(fontSize: 12, color: Colors.blueAccent, fontWeight: FontWeight.bold))),
-                                      DropdownMenuItem(value: 5, child: Text('🔎 Validar Artículo Nuevo (Sin Match)', style: TextStyle(fontSize: 12, color: Colors.purpleAccent, fontWeight: FontWeight.bold))),
-                                    ],
-                                    onChanged: (v) => setState(() => _filtroTipoMision = v),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              // RENGLÓN CADUCIDAD DE LA MISIÓN: AÑO Y MES (Por defecto: Todos los años y Todos los meses)
+                                          const SizedBox(height: 6),
                                           const Padding(
                                             padding: EdgeInsets.only(left: 4, bottom: 3),
                                             child: Text('Filtro por Caducidad de la Misión (Año y Mes)', style: TextStyle(fontSize: 10, color: Colors.amber, fontWeight: FontWeight.bold)),
@@ -1715,7 +2080,7 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
                                                           hoy.year + 2,
                                                           hoy.year + 3,
                                                           ...baseDocs
-                                                              .map((doc) => ((doc.data() as Map<String, dynamic>)['fechaCaducidad'] as Timestamp?)?.toDate().year)
+                                                              .map((doc) => ((doc.data() as MapaDoc)['fechaCaducidad'] as Timestamp?)?.toDate().year)
                                                               .whereType<int>(),
                                                         }.toList()
                                                               ..sort())
@@ -1762,43 +2127,41 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
                                             ],
                                           ),
                                           const SizedBox(height: 8),
-                                          // RENGLÓN 2: PROVEEDOR (100% ANCHO)
-                              const Padding(
-                                padding: EdgeInsets.only(left: 4, bottom: 3),
-                                child: Text('Filtro Proveedor', style: TextStyle(fontSize: 10, color: Colors.amber, fontWeight: FontWeight.bold)),
-                              ),
-                              Container(
-                                height: 42,
-                                padding: const EdgeInsets.symmetric(horizontal: 12),
-                                decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(10), border: Border.all(color: Colors.white12)),
-                                child: DropdownButtonHideUnderline(
-                                  child: DropdownButton<String?>(
-                                    isExpanded: true,
-                                    dropdownColor: const Color(0xFF2C2C2C),
-                                    value: provsDisponibles.contains(_filtroProveedorMision) ? _filtroProveedorMision : null,
-                                    hint: const Text('Filtro Proveedor', style: TextStyle(fontSize: 12, color: Colors.white54)),
-                                    items: [
-                                      const DropdownMenuItem(value: null, child: Text('Proveedor: Todos los Proveedores', style: TextStyle(fontSize: 12, color: Colors.greenAccent, fontWeight: FontWeight.bold))),
-                                      ...provsDisponibles.map((p) => DropdownMenuItem(value: p, child: Text(p, style: const TextStyle(fontSize: 12), overflow: TextOverflow.ellipsis))),
-                                    ],
-                                    onChanged: (v) => setState(() => _filtroProveedorMision = v),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              // RENGLÓN 3: UBICACIÓN / MUEBLE JERÁRQUICO (100% ANCHO)
-                              const Padding(
-                                padding: EdgeInsets.only(left: 4, bottom: 3),
-                                child: Text('Filtro Ubicación / Mueble (Desplegable por Nivel)', style: TextStyle(fontSize: 10, color: Colors.amber, fontWeight: FontWeight.bold)),
-                              ),
-                              SelectorJerarquicoUbicacion(
-                                todasLasRutas: mueblesDisponibles,
-                                rutaSeleccionada: _filtroMuebleMision,
-                                permitirSeleccionParcial: true,
-                                textoRaizVacio: '📍 Mueble: Mostrar Todo (PISO / BODEGA / DISPLAY)',
-                                conteoLotesPorRuta: conteoPorUbicacionMision,
-                                onRutaCambiada: (v) => setState(() => _filtroMuebleMision = v),
-                              ),
+                                          const Padding(
+                                            padding: EdgeInsets.only(left: 4, bottom: 3),
+                                            child: Text('Filtro Proveedor', style: TextStyle(fontSize: 10, color: Colors.amber, fontWeight: FontWeight.bold)),
+                                          ),
+                                          Container(
+                                            height: 42,
+                                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                                            decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(10), border: Border.all(color: Colors.white12)),
+                                            child: DropdownButtonHideUnderline(
+                                              child: DropdownButton<String?>(
+                                                isExpanded: true,
+                                                dropdownColor: const Color(0xFF2C2C2C),
+                                                value: provsDisponibles.contains(_filtroProveedorMision) ? _filtroProveedorMision : null,
+                                                hint: const Text('Filtro Proveedor', style: TextStyle(fontSize: 12, color: Colors.white54)),
+                                                items: [
+                                                  const DropdownMenuItem(value: null, child: Text('Proveedor: Todos los Proveedores', style: TextStyle(fontSize: 12, color: Colors.greenAccent, fontWeight: FontWeight.bold))),
+                                                  ...provsDisponibles.map((p) => DropdownMenuItem(value: p, child: Text(p, style: const TextStyle(fontSize: 12), overflow: TextOverflow.ellipsis))),
+                                                ],
+                                                onChanged: (v) => setState(() => _filtroProveedorMision = v),
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(height: 6),
+                                          const Padding(
+                                            padding: EdgeInsets.only(left: 4, bottom: 3),
+                                            child: Text('Filtro Ubicación / Mueble (Desplegable por Nivel)', style: TextStyle(fontSize: 10, color: Colors.amber, fontWeight: FontWeight.bold)),
+                                          ),
+                                          SelectorJerarquicoUbicacion(
+                                            todasLasRutas: mueblesDisponibles,
+                                            rutaSeleccionada: _filtroMuebleMision,
+                                            permitirSeleccionParcial: true,
+                                            textoRaizVacio: '📍 Mueble: Mostrar Todo (PISO / BODEGA / DISPLAY)',
+                                            conteoLotesPorRuta: conteoPorUbicacionMision,
+                                            onRutaCambiada: (v) => setState(() => _filtroMuebleMision = v),
+                                          ),
                                         ],
                                       ),
                                     ),
@@ -1868,172 +2231,172 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
                       if (_filtrosOcultosMisiones)
                         Expanded(
                           child: lista.isEmpty
-                            ? Center(
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Text(
-                                      hayFiltrosActivos
-                                          ? 'No hay misiones que coincidan con este filtro.'
-                                          : (_verHistorial ? 'Aún no hay misiones en el historial de este periodo.' : '¡Piso Limpio!\nSin misiones pendientes.'),
-                                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.greenAccent),
-                                      textAlign: TextAlign.center,
-                                    ),
-                                    if (hayFiltrosActivos) ...[
-                                      const SizedBox(height: 14),
-                                      ElevatedButton.icon(
-                                        style: ElevatedButton.styleFrom(backgroundColor: Colors.amber, foregroundColor: Colors.black),
-                                        icon: const Icon(Icons.filter_alt_off, size: 18),
-                                        label: const Text('MOSTRAR TODAS', style: TextStyle(fontWeight: FontWeight.bold)),
-                                        onPressed: () => setState(() {
-                                          _filtroProveedorMision = null;
-                                          _filtroMuebleMision = null;
-                                          _filtroTipoMision = null;
-                                          _anioFiltroHistMision = null;
-                                          _mesFiltroHistMision = null;
-                                          _semanaFiltroHistMision = null;
-                                        }),
+                              ? Center(
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Text(
+                                        hayFiltrosActivos
+                                            ? 'No hay misiones que coincidan con este filtro.'
+                                            : (_verHistorial ? 'Aún no hay misiones en el historial de este periodo.' : '¡Piso Limpio!\nSin misiones pendientes.'),
+                                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.greenAccent),
+                                        textAlign: TextAlign.center,
                                       ),
+                                      if (hayFiltrosActivos) ...[
+                                        const SizedBox(height: 14),
+                                        ElevatedButton.icon(
+                                          style: ElevatedButton.styleFrom(backgroundColor: Colors.amber, foregroundColor: Colors.black),
+                                          icon: const Icon(Icons.filter_alt_off, size: 18),
+                                          label: const Text('MOSTRAR TODAS', style: TextStyle(fontWeight: FontWeight.bold)),
+                                          onPressed: () => setState(() {
+                                            _filtroProveedorMision = null;
+                                            _filtroMuebleMision = null;
+                                            _filtroTipoMision = null;
+                                            _anioFiltroHistMision = null;
+                                            _mesFiltroHistMision = null;
+                                            _semanaFiltroHistMision = null;
+                                          }),
+                                        ),
+                                      ],
                                     ],
-                                  ],
-                                ),
-                              )
-                            : Stack(
-                                children: [
-                                  NotificationListener(
-                                    onNotification: (ScrollNotification scrollInfo) {
-                                      if (scrollInfo.metrics.axis == Axis.vertical) {
-                                        if (!_filtrosOcultosMisiones && scrollInfo is ScrollUpdateNotification && (scrollInfo.scrollDelta ?? 0) > 12) {
-                                          setState(() => _filtrosOcultosMisiones = true);
-                                        }
-                                        if (scrollInfo.metrics.maxScrollExtent > 0) {
-                                          double p = (scrollInfo.metrics.pixels / scrollInfo.metrics.maxScrollExtent).clamp(0.0, 1.0);
-                                          if ((p - _progresoScrollMisiones.value).abs() > 0.015) {
-                                            _progresoScrollMisiones.value = p;
+                                  ),
+                                )
+                              : Stack(
+                                  children: [
+                                    NotificationListener(
+                                      onNotification: (ScrollNotification scrollInfo) {
+                                        if (scrollInfo.metrics.axis == Axis.vertical) {
+                                          if (!_filtrosOcultosMisiones && scrollInfo is ScrollUpdateNotification && (scrollInfo.scrollDelta ?? 0) > 12) {
+                                            setState(() => _filtrosOcultosMisiones = true);
+                                          }
+                                          if (scrollInfo.metrics.maxScrollExtent > 0) {
+                                            double p = (scrollInfo.metrics.pixels / scrollInfo.metrics.maxScrollExtent).clamp(0.0, 1.0);
+                                            if ((p - _progresoScrollMisiones.value).abs() > 0.015) {
+                                              _progresoScrollMisiones.value = p;
+                                            }
                                           }
                                         }
-                                      }
-                                      return false;
-                                    },
-                                    child: ListView.builder(
-                                physics: const AlwaysScrollableScrollPhysics(),
-                                itemCount: lista.length,
-                                itemBuilder: (context, i) {
-                                  var docMision = lista[i];
-                                  var m = docMision.data() as Map<String, dynamic>;
-                                  int prioridad = _getPriority(m);
-                                  int? cantidad = m['cantidad'] ?? m['descontado'];
-                                  DateTime? cad = (m['fechaCaducidad'] as Timestamp?)?.toDate();
+                                        return false;
+                                      },
+                                      child: ListView.builder(
+                                        physics: const AlwaysScrollableScrollPhysics(),
+                                        itemCount: lista.length,
+                                        itemBuilder: (context, i) {
+                                          var docMision = lista[i];
+                                          var m = docMision.data() as MapaDoc;
+                                          int prioridad = _getPriority(m);
+                                          int? cantidad = m['cantidad'] ?? m['descontado'];
+                                          DateTime? cad = (m['fechaCaducidad'] as Timestamp?)?.toDate();
 
-                                  Color borderColor = _verHistorial
-                                      ? Colors.green
-                                      : (prioridad <= 1 ? Colors.redAccent : (prioridad == 2 ? Colors.pinkAccent : (prioridad == 3 ? Colors.orangeAccent : (prioridad == 4 ? Colors.blueAccent : Colors.purpleAccent))));
+                                          Color borderColor = _verHistorial
+                                              ? Colors.green
+                                              : (prioridad <= 1 ? Colors.redAccent : (prioridad == 2 ? Colors.pinkAccent : (prioridad == 3 ? Colors.orangeAccent : (prioridad == 4 ? Colors.blueAccent : Colors.purpleAccent))));
 
-                                  return Card(
-                                    color: Colors.white10,
-                                    margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                    clipBehavior: Clip.antiAlias,
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15), side: BorderSide(color: borderColor, width: 2)),
-                                    child: Column(
-                                      children: [
-                            _buildHeader(prioridad, _verHistorial),
-                            ListTile(
-                              contentPadding: const EdgeInsets.all(12),
-                              onTap: _verHistorial ? () => _dialogoDeshacerMision(docMision) : () => _ejecutarAccionMision(docMision, prioridad),
-                              onLongPress: _verHistorial ? () => _dialogoDeshacerMision(docMision) : () => _ejecutarAccionMision(docMision, prioridad),
-                              title: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(m['descripcion'] ?? m['sku'], style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                                  Text('SKU: ${m['sku'] ?? 'ND'} • Prov: ${m['nombreProveedor'] ?? 'ND'}', style: const TextStyle(color: Colors.greenAccent, fontSize: 11, fontWeight: FontWeight.w600)),
-                                  Text('UPC: ${JerarquiaUbicacionHelper.obtenerUpcVisual(m)}', style: const TextStyle(color: Colors.cyanAccent, fontSize: 11, fontWeight: FontWeight.w600)),
-                                ],
-                              ),
-                              subtitle: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const SizedBox(height: 6),
-                                  Text('📍 Ubicación: ${JerarquiaUbicacionHelper.formatearRutaVisual(m['ubicacion']?.toString())} • 📦 Piezas: ${cantidad ?? 1}', style: const TextStyle(color: Colors.amber, fontWeight: FontWeight.bold, fontSize: 12)),
-                                  if (m['otrasUbicaciones'] != null && (m['otrasUbicaciones'] as List).isNotEmpty)
-                                    Text('🔀 También en: ${(m['otrasUbicaciones'] as List).join(', ')}', style: const TextStyle(color: Colors.cyanAccent, fontSize: 11, fontWeight: FontWeight.w600)),
-                                  if (cad != null) Text('📅 Caducidad: ${cad.day}/${cad.month}/${cad.year}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
-                                  if (m['comentarioCorporativo'] != null)
-                                    Padding(
-                                      padding: const EdgeInsets.only(top: 3, bottom: 2),
-                                      child: Text('🏢 INSTRUCCIÓN (${m['autorComentarioCorp'] ?? 'CORP'}): ${m['comentarioCorporativo']}', style: const TextStyle(color: Colors.pinkAccent, fontSize: 11, fontWeight: FontWeight.bold)),
-                                    ),
-                                  if (m['mensaje'] != null) Text(m['mensaje'], style: TextStyle(color: borderColor, fontSize: 11, fontStyle: FontStyle.italic)),
-                                  if (_verHistorial && m['completadaPor'] != null) Text('👤 Cerrada por: ${m['completadaPor']}', style: const TextStyle(color: Colors.white54, fontSize: 11)),
-                                ],
-                              ),
-                              trailing: _verHistorial
-                                  ? IconButton(
-                                      icon: const Icon(Icons.undo, color: Colors.orangeAccent, size: 30),
-                                      tooltip: 'Deshacer / Restaurar',
-                                      onPressed: () => _dialogoDeshacerMision(docMision),
-                                    )
-                                  : IconButton(
-                                      icon: const Icon(Icons.play_circle_fill, color: Colors.greenAccent, size: 34),
-                                      tooltip: 'Procesar misión',
-                                      onPressed: () => _ejecutarAccionMision(docMision, prioridad),
-                                    ),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                                  ),
-                                  Positioned(
-                                    right: 1.5,
-                                    top: 6,
-                                    bottom: 6,
-                                    width: 3.5,
-                                    child: IgnorePointer(
-                                      child: LayoutBuilder(
-                                        builder: (context, constraints) {
-                                          double trackH = constraints.maxHeight;
-                                          double thumbH = (trackH * 0.18).clamp(24.0, 60.0);
-                                          double maxTop = (trackH - thumbH).clamp(0.0, double.infinity);
-                                          return ValueListenableBuilder<double>(
-                                            valueListenable: _progresoScrollMisiones,
-                                            builder: (context, prog, _) {
-                                              double thumbTop = maxTop * prog.clamp(0.0, 1.0);
-                                              return Container(
-                                                decoration: BoxDecoration(
-                                                  color: Colors.white.withOpacity(0.08),
-                                                  borderRadius: BorderRadius.circular(4),
-                                                ),
-                                                child: Stack(
-                                                  children: [
-                                                    Positioned(
-                                                      top: thumbTop,
-                                                      left: 0,
-                                                      right: 0,
-                                                      height: thumbH,
-                                                      child: Container(
-                                                        decoration: BoxDecoration(
-                                                          color: Colors.amber.withOpacity(0.65),
-                                                          borderRadius: BorderRadius.circular(4),
+                                          return Card(
+                                            color: Colors.white10,
+                                            margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                            clipBehavior: Clip.antiAlias,
+                                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15), side: BorderSide(color: borderColor, width: 2)),
+                                            child: Column(
+                                              children: [
+                                                _buildHeader(prioridad, _verHistorial),
+                                                ListTile(
+                                                  contentPadding: const EdgeInsets.all(12),
+                                                  onTap: _verHistorial ? () => _dialogoDeshacerMision(docMision) : () => _ejecutarAccionMision(docMision, prioridad),
+                                                  onLongPress: _verHistorial ? () => _dialogoDeshacerMision(docMision) : () => _ejecutarAccionMision(docMision, prioridad),
+                                                  title: Column(
+                                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                                    children: [
+                                                      Text(m['descripcion'] ?? m['sku'], style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                                                      Text('SKU: ${m['sku'] ?? 'ND'} • Prov: ${m['nombreProveedor'] ?? 'ND'}', style: const TextStyle(color: Colors.greenAccent, fontSize: 11, fontWeight: FontWeight.w600)),
+                                                      Text('UPC: ${JerarquiaUbicacionHelper.obtenerUpcVisual(m)}', style: const TextStyle(color: Colors.cyanAccent, fontSize: 11, fontWeight: FontWeight.w600)),
+                                                    ],
+                                                  ),
+                                                  subtitle: Column(
+                                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                                    children: [
+                                                      const SizedBox(height: 6),
+                                                      Text('📍 Ubicación: ${JerarquiaUbicacionHelper.formatearRutaVisual(m['ubicacion']?.toString())} • 📦 Piezas: ${cantidad ?? 1}', style: const TextStyle(color: Colors.amber, fontWeight: FontWeight.bold, fontSize: 12)),
+                                                      if (m['otrasUbicaciones'] != null && (m['otrasUbicaciones'] as List).isNotEmpty)
+                                                        Text('🔀 También en: ${(m['otrasUbicaciones'] as List).join(', ')}', style: const TextStyle(color: Colors.cyanAccent, fontSize: 11, fontWeight: FontWeight.w600)),
+                                                      if (cad != null) Text('📅 Caducidad: ${cad.day}/${cad.month}/${cad.year}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                                                      if (m['comentarioCorporativo'] != null)
+                                                        Padding(
+                                                          padding: const EdgeInsets.only(top: 3, bottom: 2),
+                                                          child: Text('🏢 INSTRUCCIÓN (${m['autorComentarioCorp'] ?? 'CORP'}): ${m['comentarioCorporativo']}', style: const TextStyle(color: Colors.pinkAccent, fontSize: 11, fontWeight: FontWeight.bold)),
                                                         ),
-                                                      ),
-                                                    ),
-                                                  ],
+                                                      if (m['mensaje'] != null) Text(m['mensaje'], style: TextStyle(color: borderColor, fontSize: 11, fontStyle: FontStyle.italic)),
+                                                      if (_verHistorial && m['completadaPor'] != null) Text('👤 Cerrada por: ${m['completadaPor']}', style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                                                    ],
+                                                  ),
+                                                  trailing: _verHistorial
+                                                      ? IconButton(
+                                                          icon: const Icon(Icons.undo, color: Colors.orangeAccent, size: 30),
+                                                          tooltip: 'Deshacer / Restaurar',
+                                                          onPressed: () => _dialogoDeshacerMision(docMision),
+                                                        )
+                                                      : IconButton(
+                                                          icon: const Icon(Icons.play_circle_fill, color: Colors.greenAccent, size: 34),
+                                                          tooltip: 'Procesar misión',
+                                                          onPressed: () => _ejecutarAccionMision(docMision, prioridad),
+                                                        ),
                                                 ),
-                                              );
-                                            },
+                                              ],
+                                            ),
                                           );
                                         },
                                       ),
                                     ),
-                                  ),
-                                ],
-                              ),
-                ),
-              ],
-            );
-          },
-        ),
+                                    Positioned(
+                                      right: 1.5,
+                                      top: 6,
+                                      bottom: 6,
+                                      width: 3.5,
+                                      child: IgnorePointer(
+                                        child: LayoutBuilder(
+                                          builder: (context, constraints) {
+                                            double trackH = constraints.maxHeight;
+                                            double thumbH = (trackH * 0.18).clamp(24.0, 60.0);
+                                            double maxTop = (trackH - thumbH).clamp(0.0, double.infinity);
+                                            return ValueListenableBuilder<double>(
+                                              valueListenable: _progresoScrollMisiones,
+                                              builder: (context, prog, _) {
+                                                double thumbTop = maxTop * prog.clamp(0.0, 1.0);
+                                                return Container(
+                                                  decoration: BoxDecoration(
+                                                    color: Colors.white.withOpacity(0.08),
+                                                    borderRadius: BorderRadius.circular(4),
+                                                  ),
+                                                  child: Stack(
+                                                    children: [
+                                                      Positioned(
+                                                        top: thumbTop,
+                                                        left: 0,
+                                                        right: 0,
+                                                        height: thumbH,
+                                                        child: Container(
+                                                          decoration: BoxDecoration(
+                                                            color: Colors.amber.withOpacity(0.65),
+                                                            borderRadius: BorderRadius.circular(4),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                );
+                                              },
+                                            );
+                                          },
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                        ),
+                    ],
+                  );
+                },
+              ),
             ),
           ),
         ],
