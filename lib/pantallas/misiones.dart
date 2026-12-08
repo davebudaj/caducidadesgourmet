@@ -859,6 +859,16 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
     final Map<String, int> ajustesFisicos = {};
     bool guardandoAutorizacion = false;
 
+    void avisarBloqueoAjusteFisico() {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('🔒 Modo Ajuste Físico activo: descuento por toque corto bloqueado. Mantén presionado para ajustar los demás lotes, o pulsa AUTORIZAR / CANCELAR.'),
+          backgroundColor: Colors.orange,
+          duration: Duration(seconds: 3),
+        ),
+      );
+    }
+
     Future<void> abrirDescuentoPorUbicacion({
       required BuildContext parentCtx,
       required String nombreUbicacion,
@@ -1242,11 +1252,18 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
         builder: (context, setModalState) {
           int? ajusteFifo = ajustesFisicos[kFifoKey];
           bool tieneAjusteFifo = ajusteFifo != null;
+          bool modoAjusteFisico = ajustesFisicos.isNotEmpty;
 
           return AlertDialog(
             backgroundColor: const Color(0xFF1E1E1E),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: Colors.blueAccent, width: 2)),
-            title: const Text('🛒 Auditoría Física de Venta', style: TextStyle(color: Colors.blueAccent, fontWeight: FontWeight.bold, fontSize: 16)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: BorderSide(color: modoAjusteFisico ? Colors.amberAccent : Colors.blueAccent, width: 2),
+            ),
+            title: Text(
+              modoAjusteFisico ? '🔒 Ajuste Físico en Curso' : '🛒 Auditoría Física de Venta',
+              style: TextStyle(color: modoAjusteFisico ? Colors.amberAccent : Colors.blueAccent, fontWeight: FontWeight.bold, fontSize: 16),
+            ),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1262,12 +1279,12 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
                     style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
                   ),
                   const SizedBox(height: 6),
-                  const Text(
-                    '• Toca un lote para descontar venta.\n• Mantén presionado un lote para corregir su existencia física real y luego toca AUTORIZAR.',
-                    style: TextStyle(color: Colors.cyanAccent, fontSize: 11, fontWeight: FontWeight.w600),
-                  ),
-                  if (ajustesFisicos.isNotEmpty) ...[
-                    const SizedBox(height: 8),
+                  if (!modoAjusteFisico)
+                    const Text(
+                      '• Toca un lote para descontar venta.\n• Mantén presionado un lote para corregir su existencia física real y luego toca AUTORIZAR.',
+                      style: TextStyle(color: Colors.cyanAccent, fontSize: 11, fontWeight: FontWeight.w600),
+                    )
+                  else
                     Container(
                       width: double.infinity,
                       padding: const EdgeInsets.all(8),
@@ -1277,11 +1294,10 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
                         border: Border.all(color: Colors.amberAccent),
                       ),
                       child: Text(
-                        '📝 ${ajustesFisicos.length} ajuste(s) físico(s) listos para aplicar solo en ${widget.idTiendaGlobal}. Pulsa AUTORIZAR para confirmar en Sábana.',
+                        '🔒 Descuento por toque corto bloqueado (${ajustesFisicos.length} lote(s) ajustados en ${widget.idTiendaGlobal}).\n• Mantén presionado los demás lotes para confirmar su existencia real.\n• Pulsa AUTORIZAR para aplicar o CANCELAR para anular.',
                         style: const TextStyle(color: Colors.amberAccent, fontSize: 11, fontWeight: FontWeight.bold),
                       ),
                     ),
-                  ],
                   const SizedBox(height: 10),
                   Card(
                     color: tieneAjusteFifo
@@ -1324,14 +1340,20 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
                             ),
                         ],
                       ),
-                      trailing: const Icon(Icons.touch_app, size: 16, color: Colors.greenAccent),
+                      trailing: Icon(
+                        modoAjusteFisico ? Icons.lock_outline : Icons.touch_app,
+                        size: 16,
+                        color: modoAjusteFisico ? Colors.amberAccent : Colors.greenAccent,
+                      ),
                       onTap: guardandoAutorizacion
                           ? null
-                          : () => abrirDescuentoPorUbicacion(
-                                parentCtx: ctx,
-                                nombreUbicacion: ubicacionOriginal,
-                                esUbicacionOriginalFIFO: true,
-                              ),
+                          : (modoAjusteFisico
+                              ? avisarBloqueoAjusteFisico
+                              : () => abrirDescuentoPorUbicacion(
+                                    parentCtx: ctx,
+                                    nombreUbicacion: ubicacionOriginal,
+                                    esUbicacionOriginalFIFO: true,
+                                  )),
                       onLongPress: guardandoAutorizacion
                           ? null
                           : () => abrirAjusteFisicoLote(
@@ -1399,15 +1421,21 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
                                 ),
                             ],
                           ),
-                          trailing: const Icon(Icons.touch_app, size: 16, color: Colors.cyanAccent),
+                          trailing: Icon(
+                            modoAjusteFisico ? Icons.lock_outline : Icons.touch_app,
+                            size: 16,
+                            color: modoAjusteFisico ? Colors.amberAccent : Colors.cyanAccent,
+                          ),
                           onTap: guardandoAutorizacion
                               ? null
-                              : () => abrirDescuentoPorUbicacion(
-                                    parentCtx: ctx,
-                                    nombreUbicacion: ubiAlt,
-                                    esUbicacionOriginalFIFO: false,
-                                    docAlterno: docAlt,
-                                  ),
+                              : (modoAjusteFisico
+                                  ? avisarBloqueoAjusteFisico
+                                  : () => abrirDescuentoPorUbicacion(
+                                        parentCtx: ctx,
+                                        nombreUbicacion: ubiAlt,
+                                        esUbicacionOriginalFIFO: false,
+                                        docAlterno: docAlt,
+                                      )),
                           onLongPress: guardandoAutorizacion
                               ? null
                               : () => abrirAjusteFisicoLote(
@@ -1427,19 +1455,37 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
             ),
             actions: [
               TextButton(
-                onPressed: guardandoAutorizacion ? null : () => Navigator.pop(ctx),
-                child: const Text('CERRAR', style: TextStyle(color: Colors.white70, fontWeight: FontWeight.bold)),
+                onPressed: guardandoAutorizacion
+                    ? null
+                    : () {
+                        Navigator.pop(ctx);
+                        if (modoAjusteFisico && mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('↩️ Ajuste físico cancelado. No se guardó ningún cambio.'),
+                              backgroundColor: Colors.blueGrey,
+                            ),
+                          );
+                        }
+                      },
+                child: Text(
+                  modoAjusteFisico ? 'CANCELAR' : 'CERRAR',
+                  style: TextStyle(
+                    color: modoAjusteFisico ? Colors.redAccent : Colors.white70,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
               ),
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: ajustesFisicos.isNotEmpty ? Colors.amber : Colors.greenAccent,
+                  backgroundColor: modoAjusteFisico ? Colors.amber : Colors.greenAccent,
                   foregroundColor: Colors.black,
                 ),
                 icon: guardandoAutorizacion
                     ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
                     : const Icon(Icons.verified, size: 18),
                 label: Text(
-                  ajustesFisicos.isNotEmpty ? 'AUTORIZAR (${ajustesFisicos.length})' : 'AUTORIZAR',
+                  modoAjusteFisico ? 'AUTORIZAR (${ajustesFisicos.length})' : 'AUTORIZAR',
                   style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
                 ),
                 onPressed: guardandoAutorizacion ? null : () => autorizarYAplicarCambios(ctx, setModalState),
