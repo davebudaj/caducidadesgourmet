@@ -1463,9 +1463,11 @@ class _PantallaAdminState extends State<PantallaAdmin> {
   }
 
   // Reglas de negocio:
-  // 1) PISO + DISPLAY forman un único almacén de venta. Si hay 1 solo lote en PISO+DISPLAY, descuenta directo (sin misión).
-  // 2) Si no hay en PISO+DISPLAY (o no alcanza), revisa BODEGA: si hay 1 solo lote en BODEGA, descuenta directo (sin misión).
-  // 3) Si hay > 1 lote en PISO+DISPLAY (ej. 1 en Piso y 1 en Display, o 2 en Piso), o > 1 lote en BODEGA cuando se toma de ahí, lanza misión.
+  // 1) Si la venta es igual o mayor a toda la existencia del SKU (Piso + Display + Bodega), elimina todos los lotes en 0,
+  //    no crea misión nueva, cierra cualquier misión previa de venta de ese SKU y guarda el registro en historial_tratamientos.
+  // 2) PISO + DISPLAY forman un único almacén de venta. Si hay 1 solo lote o la venta vacía por completo ese grupo, descuenta directo (sin misión).
+  // 3) Si no hay en PISO + DISPLAY (o no alcanza), revisa BODEGA bajo la misma regla.
+  // 4) Solo genera misión cuando hay > 1 lote en la zona descontada y aún queda existencia por auditar.
   Future<void> _cargarVentasDiariasCSV() async {
     try {
       FilePickerResult? resultado = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['csv', 'CSV']);
@@ -1495,6 +1497,8 @@ class _PantallaAdminState extends State<PantallaAdmin> {
         int misionesNuevas = 0;
         int misionesActualizadas = 0;
         int descargadosAutomaticoUnicoLote = 0;
+        int agotadosAutomaticoSinMision = 0;
+        int misionesPreviasCerradas = 0;
 
         int compararFifo(QueryDocumentSnapshot a, QueryDocumentSnapshot b) {
           var dataA = a.data() as RegistroDatos;
@@ -1505,18 +1509,77 @@ class _PantallaAdminState extends State<PantallaAdmin> {
         }
 
         for (var sku in ventasProcesadas.keys) {
-          int porDescontar = ventasProcesadas[sku]!;
+          int ventaTotalSku = ventasProcesadas[sku]!;
+          int porDescontar = ventaTotalSku;
 
           var querySnap = await _refTienda.collection('inventario_activo').where('sku', isEqualTo: sku).get();
 
           var todosLotesActivos = querySnap.docs.where((d) {
             var m = d.data() as RegistroDatos;
             String u = (m['ubicacion'] ?? '').toString().toUpperCase().trim();
-            int c = (m['cantidad'] ?? 0) as int;
+            int c = (m['cantidad'] as num?)?.toInt() ?? 0;
             return u != 'EN TRÁNSITO' && u != 'OPERACION TIENDA' && c > 0;
           }).toList();
 
           if (todosLotesActivos.isEmpty) continue;
+
+          int totalExistenciaSku = todosLotesActivos.fold(
+            0,
+            (acc, d) => acc + (((d.data() as RegistroDatos)['cantidad'] as num?)?.toInt() ?? 0),
+          );
+
+          // Caso 1: La venta iguala o supera toda la existencia activa del SKU -> eliminar lotes sin crear misiones
+          if (porDescontar >= totalExistenciaSku) {
+            var batch = FirebaseFirestore.instance.batch();
+            for (var doc in todosLotesActivos) {
+              batch.delete(doc.reference);
+            }
+
+            var misionesPreviasSnap = await _refTienda
+                .collection('misiones_auditoria')
+                .where('estado', isEqualTo: 'pendiente')
+                .where('sku', isEqualTo: sku)
+                .get();
+
+            for (var mDoc in misionesPreviasSnap.docs) {
+              var md = mDoc.data();
+              if (md['descontado'] != null && md['esArticuloNuevo'] != true) {
+                batch.update(mDoc.reference, {
+                  'estado': 'completada',
+                  'completadaPor': 'Sistema (Venta Total Agotada)',
+                  'accionRealizada': 'venta_total_agotado_cero',
+                  'fechaCompletada': FieldValue.serverTimestamp(),
+                });
+                misionesPreviasCerradas++;
+              }
+            }
+
+            var primerLote = todosLotesActivos.first.data() as RegistroDatos;
+            List<String> ubicacionesAfectadas = todosLotesActivos
+                .map((d) => ((d.data() as RegistroDatos)['ubicacion'] ?? 'TIENDA').toString().trim())
+                .where((u) => u.isNotEmpty)
+                .toSet()
+                .toList();
+            String ubicacionResumen = ubicacionesAfectadas.isNotEmpty ? ubicacionesAfectadas.join(', ') : 'TIENDA';
+
+            batch.set(_refTienda.collection('historial_tratamientos').doc(), {
+              'sku': sku,
+              'ean': primerLote['ean'] ?? sku,
+              'descripcion': primerLote['descripcion'] ?? 'ND',
+              'nombreProveedor': primerLote['nombreProveedor'] ?? 'ND',
+              'nombreGpoArticulos': primerLote['nombreGpoArticulos'] ?? 'SIN GRUPO',
+              'ubicacion': ubicacionResumen,
+              'cantidadTratada': totalExistenciaSku,
+              'motivo': '✅ Venta Total Agotada en 0 (Vendidas: $ventaTotalSku pzas • Existencia previa: $totalExistenciaSku pzas en ${todosLotesActivos.length} lote(s))',
+              'costoTotal': 0.0,
+              'fechaTratamiento': FieldValue.serverTimestamp(),
+              'usuario': 'Sistema (Carga Ventas CSV)',
+            });
+
+            await batch.commit();
+            agotadosAutomaticoSinMision++;
+            continue;
+          }
 
           // PISO + DISPLAY = 1 solo almacén de venta al cliente
           var lotesPisoDisplay = todosLotesActivos.where((d) {
@@ -1532,16 +1595,22 @@ class _PantallaAdminState extends State<PantallaAdmin> {
           }).toList()
             ..sort(compararFifo);
 
-          Future<void> procesarAlmacen(List<QueryDocumentSnapshot> lotesGrupo) async {
+          Future<void> procesarAlmacen(List<QueryDocumentSnapshot> lotesGrupo, {required bool esZonaBodega}) async {
             if (lotesGrupo.isEmpty || porDescontar <= 0) return;
 
-            // Unicidad se evalúa por grupo completo (ej. 1 en PISO + 1 en DISPLAY = 2 lotes => amerita misión)
-            bool requiereMisionGrupo = lotesGrupo.length > 1;
+            int totalGrupo = lotesGrupo.fold(
+              0,
+              (acc, d) => acc + (((d.data() as RegistroDatos)['cantidad'] as num?)?.toInt() ?? 0),
+            );
+            bool agotaTodoElGrupo = porDescontar >= totalGrupo;
+
+            // Si la venta vacía por completo toda la zona (o solo hay 1 lote), no genera misión en esta zona
+            bool requiereMisionGrupo = lotesGrupo.length > 1 && !agotaTodoElGrupo;
 
             for (var doc in lotesGrupo) {
               if (porDescontar <= 0) break;
               var data = doc.data() as RegistroDatos;
-              int cantActual = (data['cantidad'] ?? 0) as int;
+              int cantActual = (data['cantidad'] as num?)?.toInt() ?? 0;
               if (cantActual <= 0) continue;
 
               int descAqui = (cantActual <= porDescontar) ? cantActual : porDescontar;
@@ -1552,7 +1621,7 @@ class _PantallaAdminState extends State<PantallaAdmin> {
               } else {
                 await doc.reference.update({
                   'cantidad': cantActual - descAqui,
-                  'ventaDiariaPromedio': ventasProcesadas[sku],
+                  'ventaDiariaPromedio': ventaTotalSku,
                 });
               }
 
@@ -1575,7 +1644,7 @@ class _PantallaAdminState extends State<PantallaAdmin> {
 
                   if (misionMatchea.isNotEmpty) {
                     var docMision = misionMatchea.first;
-                    int descAnterior = (docMision['descontado'] ?? 0) as int;
+                    int descAnterior = (docMision['descontado'] as num?)?.toInt() ?? 0;
                     await docMision.reference.update({
                       'descontado': descAnterior + descAqui,
                       'fechaGeneracion': FieldValue.serverTimestamp(),
@@ -1605,16 +1674,47 @@ class _PantallaAdminState extends State<PantallaAdmin> {
                 }
               }
             }
+
+            // Si esta zona se vació por completo, cierra misiones de venta pendientes previas que pertenecían a esta zona
+            if (agotaTodoElGrupo) {
+              var misionesZonaSnap = await _refTienda
+                  .collection('misiones_auditoria')
+                  .where('estado', isEqualTo: 'pendiente')
+                  .where('sku', isEqualTo: sku)
+                  .get();
+
+              var batchZona = FirebaseFirestore.instance.batch();
+              int cerradasZona = 0;
+              for (var mDoc in misionesZonaSnap.docs) {
+                var md = mDoc.data();
+                if (md['descontado'] == null || md['esArticuloNuevo'] == true) continue;
+                String uMision = (md['ubicacion'] ?? '').toString().toUpperCase();
+                bool coincideZona = esZonaBodega ? uMision.contains('BODEGA') : !uMision.contains('BODEGA');
+                if (coincideZona) {
+                  batchZona.update(mDoc.reference, {
+                    'estado': 'completada',
+                    'completadaPor': 'Sistema (Zona Agotada en 0)',
+                    'accionRealizada': 'zona_agotada_cero',
+                    'fechaCompletada': FieldValue.serverTimestamp(),
+                  });
+                  cerradasZona++;
+                  misionesPreviasCerradas++;
+                }
+              }
+              if (cerradasZona > 0) {
+                await batchZona.commit();
+              }
+            }
           }
 
           // Paso 1: Descontar primero de PISO + DISPLAY
           if (lotesPisoDisplay.isNotEmpty) {
-            await procesarAlmacen(lotesPisoDisplay);
+            await procesarAlmacen(lotesPisoDisplay, esZonaBodega: false);
           }
 
           // Paso 2: Si no había en PISO + DISPLAY (o no alcanzó), descontar de BODEGA
           if (porDescontar > 0 && lotesBodega.isNotEmpty) {
-            await procesarAlmacen(lotesBodega);
+            await procesarAlmacen(lotesBodega, esZonaBodega: true);
           }
         }
 
@@ -1622,7 +1722,11 @@ class _PantallaAdminState extends State<PantallaAdmin> {
         await _obtenerUltimaCargaVentas();
         setState(() {
           _procesando = false;
-          _estado = "¡Cierre de Ventas Exitoso!\n✅ Descarga automática (1 solo lote): $descargadosAutomaticoUnicoLote\n📋 Misiones revisión (>1 lote): $misionesNuevas nuevas | $misionesActualizadas actualizadas";
+          _estado = "¡Cierre de Ventas Exitoso!\n"
+              "🔴 Agotados en 0 (sin misión, registrados en historial): $agotadosAutomaticoSinMision"
+              "${misionesPreviasCerradas > 0 ? ' ($misionesPreviasCerradas misiones previas cerradas)' : ''}\n"
+              "✅ Descarga automática (1 lote / zona vaciada): $descargadosAutomaticoUnicoLote\n"
+              "📋 Misiones revisión (>1 lote con existencia): $misionesNuevas nuevas | $misionesActualizadas actualizadas";
         });
       }
     } catch (e) { setState(() { _procesando = false; _estado = "Error en ventas:\n$e"; }); }
