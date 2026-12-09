@@ -1085,149 +1085,137 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
     }
 
     Future<void> autorizarYAplicarCambios(BuildContext dialogCtx, StateSetter setModalState) async {
+      if (ajustesFisicos.isEmpty) return;
       setModalState(() => guardandoAutorizacion = true);
       try {
         var batch = FirebaseFirestore.instance.batch();
         List<MapaDoc> resumenAjustes = [];
 
-        if (ajustesFisicos.isNotEmpty) {
-          for (var entry in ajustesFisicos.entries) {
-            int cantReal = entry.value;
+        for (var entry in ajustesFisicos.entries) {
+          int cantReal = entry.value;
 
-            if (entry.key == kFifoKey) {
-              int cantAnterior = docMismoLote != null ? ((docMismoLote.data()['cantidad'] as num?)?.toInt() ?? 0) : 0;
-              double precio = double.tryParse(((docMismoLote?.data()['precioVenta'] ?? m['precioVenta']) ?? 0).toString()) ?? 0.0;
+          if (entry.key == kFifoKey) {
+            int cantAnterior = docMismoLote != null ? ((docMismoLote.data()['cantidad'] as num?)?.toInt() ?? 0) : 0;
+            double precio = double.tryParse(((docMismoLote?.data()['precioVenta'] ?? m['precioVenta']) ?? 0).toString()) ?? 0.0;
 
-              if (docMismoLote != null) {
-                if (cantReal <= 0) {
-                  batch.delete(docMismoLote.reference);
-                } else {
-                  batch.update(docMismoLote.reference, {
-                    'cantidad': cantReal,
-                    'ultimaAuditoriaFisica': FieldValue.serverTimestamp(),
-                    'auditadoPor': widget.usuarioActual,
-                  });
-                }
-              } else if (cantReal > 0) {
-                batch.set(_refInv.doc(), {
-                  'sku': sku,
-                  'descripcion': m['descripcion'] ?? 'ND',
-                  'ubicacion': ubicacionOriginal,
+            if (docMismoLote != null) {
+              if (cantReal <= 0) {
+                batch.delete(docMismoLote.reference);
+              } else {
+                batch.update(docMismoLote.reference, {
                   'cantidad': cantReal,
-                  'fechaCaducidad': m['fechaCaducidad'],
-                  'nombreProveedor': m['nombreProveedor'] ?? 'ND',
-                  'nombreGpoArticulos': m['nombreGpoArticulos'] ?? 'SIN GRUPO',
-                  'precioVenta': m['precioVenta'] ?? '0',
-                  'oh': m['oh'] ?? '0',
-                  'fechaCaptura': FieldValue.serverTimestamp(),
-                  'capturista': widget.usuarioActual,
                   'ultimaAuditoriaFisica': FieldValue.serverTimestamp(),
                   'auditadoPor': widget.usuarioActual,
                 });
               }
-
-              int diferencia = (cantAnterior - cantReal).abs();
-              batch.set(_refHist.doc(), {
+            } else if (cantReal > 0) {
+              batch.set(_refInv.doc(), {
                 'sku': sku,
                 'descripcion': m['descripcion'] ?? 'ND',
+                'ubicacion': ubicacionOriginal,
+                'cantidad': cantReal,
+                'fechaCaducidad': m['fechaCaducidad'],
                 'nombreProveedor': m['nombreProveedor'] ?? 'ND',
                 'nombreGpoArticulos': m['nombreGpoArticulos'] ?? 'SIN GRUPO',
-                'ubicacion': ubicacionOriginal,
-                'cantidadAnterior': cantAnterior,
-                'cantidadRealFisica': cantReal,
-                'cantidadTratada': diferencia,
-                'motivo': cantReal <= 0
-                    ? 'Ajuste Físico Misión (Agotado: $cantAnterior → 0 pzas)'
-                    : 'Ajuste Físico Misión ($cantAnterior → $cantReal pzas)',
-                'costoTotal': diferencia * precio,
-                'fechaTratamiento': FieldValue.serverTimestamp(),
-                'usuario': widget.usuarioActual,
-                'sucursal': widget.idTiendaGlobal,
-              });
-
-              resumenAjustes.add({
-                'ubicacion': ubicacionOriginal,
-                'antes': cantAnterior,
-                'despues': cantReal,
-              });
-            } else {
-              DocSnapMapa? docAlt;
-              for (var d in otrosLotes) {
-                if (d.id == entry.key) {
-                  docAlt = d;
-                  break;
-                }
-              }
-              if (docAlt == null) continue;
-
-              var dAlt = docAlt.data();
-              String ubiAlt = (dAlt['ubicacion'] ?? 'ND').toString();
-              int cantAnterior = (dAlt['cantidad'] as num?)?.toInt() ?? 0;
-              double precio = double.tryParse(((dAlt['precioVenta'] ?? m['precioVenta']) ?? 0).toString()) ?? 0.0;
-
-              if (cantReal <= 0) {
-                batch.delete(docAlt.reference);
-              } else {
-                batch.update(docAlt.reference, {
-                  'cantidad': cantReal,
-                  'ultimaAuditoriaFisica': FieldValue.serverTimestamp(),
-                  'auditadoPor': widget.usuarioActual,
-                });
-              }
-
-              int diferencia = (cantAnterior - cantReal).abs();
-              batch.set(_refHist.doc(), {
-                'sku': sku,
-                'descripcion': dAlt['descripcion'] ?? m['descripcion'] ?? 'ND',
-                'nombreProveedor': dAlt['nombreProveedor'] ?? m['nombreProveedor'] ?? 'ND',
-                'nombreGpoArticulos': dAlt['nombreGpoArticulos'] ?? m['nombreGpoArticulos'] ?? 'SIN GRUPO',
-                'ubicacion': ubiAlt,
-                'cantidadAnterior': cantAnterior,
-                'cantidadRealFisica': cantReal,
-                'cantidadTratada': diferencia,
-                'motivo': cantReal <= 0
-                    ? 'Ajuste Físico Misión (Agotado: $cantAnterior → 0 pzas)'
-                    : 'Ajuste Físico Misión ($cantAnterior → $cantReal pzas)',
-                'costoTotal': diferencia * precio,
-                'fechaTratamiento': FieldValue.serverTimestamp(),
-                'usuario': widget.usuarioActual,
-                'sucursal': widget.idTiendaGlobal,
-              });
-
-              resumenAjustes.add({
-                'ubicacion': ubiAlt,
-                'antes': cantAnterior,
-                'despues': cantReal,
+                'precioVenta': m['precioVenta'] ?? '0',
+                'oh': m['oh'] ?? '0',
+                'fechaCaptura': FieldValue.serverTimestamp(),
+                'capturista': widget.usuarioActual,
+                'ultimaAuditoriaFisica': FieldValue.serverTimestamp(),
+                'auditadoPor': widget.usuarioActual,
               });
             }
-          }
 
-          batch.update(docMision.reference, {
-            'estado': 'completada',
-            'completadaPor': widget.usuarioActual,
-            'accionRealizada': 'ajuste_fisico_autorizado',
-            'fechaCompletada': FieldValue.serverTimestamp(),
-            'ajustesFisicosAplicados': resumenAjustes,
-          });
-        } else {
-          batch.update(docMision.reference, {
-            'estado': 'completada',
-            'completadaPor': widget.usuarioActual,
-            'accionRealizada': 'autorizado_fifo',
-            'fechaCompletada': FieldValue.serverTimestamp(),
-          });
+            int diferencia = (cantAnterior - cantReal).abs();
+            batch.set(_refHist.doc(), {
+              'sku': sku,
+              'descripcion': m['descripcion'] ?? 'ND',
+              'nombreProveedor': m['nombreProveedor'] ?? 'ND',
+              'nombreGpoArticulos': m['nombreGpoArticulos'] ?? 'SIN GRUPO',
+              'ubicacion': ubicacionOriginal,
+              'cantidadAnterior': cantAnterior,
+              'cantidadRealFisica': cantReal,
+              'cantidadTratada': diferencia,
+              'motivo': cantReal <= 0
+                  ? 'Ajuste Físico Misión (Agotado: $cantAnterior → 0 pzas)'
+                  : 'Ajuste Físico Misión ($cantAnterior → $cantReal pzas)',
+              'costoTotal': diferencia * precio,
+              'fechaTratamiento': FieldValue.serverTimestamp(),
+              'usuario': widget.usuarioActual,
+              'sucursal': widget.idTiendaGlobal,
+            });
+
+            resumenAjustes.add({
+              'ubicacion': ubicacionOriginal,
+              'antes': cantAnterior,
+              'despues': cantReal,
+            });
+          } else {
+            DocSnapMapa? docAlt;
+            for (var d in otrosLotes) {
+              if (d.id == entry.key) {
+                docAlt = d;
+                break;
+              }
+            }
+            if (docAlt == null) continue;
+
+            var dAlt = docAlt.data();
+            String ubiAlt = (dAlt['ubicacion'] ?? 'ND').toString();
+            int cantAnterior = (dAlt['cantidad'] as num?)?.toInt() ?? 0;
+            double precio = double.tryParse(((dAlt['precioVenta'] ?? m['precioVenta']) ?? 0).toString()) ?? 0.0;
+
+            if (cantReal <= 0) {
+              batch.delete(docAlt.reference);
+            } else {
+              batch.update(docAlt.reference, {
+                'cantidad': cantReal,
+                'ultimaAuditoriaFisica': FieldValue.serverTimestamp(),
+                'auditadoPor': widget.usuarioActual,
+              });
+            }
+
+            int diferencia = (cantAnterior - cantReal).abs();
+            batch.set(_refHist.doc(), {
+              'sku': sku,
+              'descripcion': dAlt['descripcion'] ?? m['descripcion'] ?? 'ND',
+              'nombreProveedor': dAlt['nombreProveedor'] ?? m['nombreProveedor'] ?? 'ND',
+              'nombreGpoArticulos': dAlt['nombreGpoArticulos'] ?? 'SIN GRUPO',
+              'ubicacion': ubiAlt,
+              'cantidadAnterior': cantAnterior,
+              'cantidadRealFisica': cantReal,
+              'cantidadTratada': diferencia,
+              'motivo': cantReal <= 0
+                  ? 'Ajuste Físico Misión (Agotado: $cantAnterior → 0 pzas)'
+                  : 'Ajuste Físico Misión ($cantAnterior → $cantReal pzas)',
+              'costoTotal': diferencia * precio,
+              'fechaTratamiento': FieldValue.serverTimestamp(),
+              'usuario': widget.usuarioActual,
+              'sucursal': widget.idTiendaGlobal,
+            });
+
+            resumenAjustes.add({
+              'ubicacion': ubiAlt,
+              'antes': cantAnterior,
+              'despues': cantReal,
+            });
+          }
         }
+
+        batch.update(docMision.reference, {
+          'estado': 'completada',
+          'completadaPor': widget.usuarioActual,
+          'accionRealizada': 'ajuste_fisico_autorizado',
+          'fechaCompletada': FieldValue.serverTimestamp(),
+          'ajustesFisicosAplicados': resumenAjustes,
+        });
 
         await batch.commit();
         if (mounted) {
           Navigator.pop(dialogCtx);
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text(
-                ajustesFisicos.isNotEmpty
-                    ? '✅ Autorizado en ${widget.idTiendaGlobal}: ${ajustesFisicos.length} lote(s) actualizados en Sábana e Inventario y misión completada.'
-                    : '✅ Misión autorizada y completada en ${widget.idTiendaGlobal}.',
-              ),
+              content: Text('✅ Autorizado en ${widget.idTiendaGlobal}: ${ajustesFisicos.length} lote(s) actualizados en Sábana e Inventario y misión completada.'),
               backgroundColor: Colors.green,
             ),
           );
@@ -1281,7 +1269,7 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
                   const SizedBox(height: 6),
                   if (!modoAjusteFisico)
                     const Text(
-                      '• Toca un lote para descontar venta.\n• Mantén presionado un lote para corregir su existencia física real y luego toca AUTORIZAR.',
+                      '• Toca un lote para validar de dónde salió la venta.\n• Mantén presionado un lote si necesitas corregir su existencia física real.',
                       style: TextStyle(color: Colors.cyanAccent, fontSize: 11, fontWeight: FontWeight.w600),
                     )
                   else
@@ -1476,20 +1464,21 @@ class _PantallaMisionesState extends State<PantallaMisiones> {
                   ),
                 ),
               ),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: modoAjusteFisico ? Colors.amber : Colors.greenAccent,
-                  foregroundColor: Colors.black,
+              if (modoAjusteFisico)
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.amber,
+                    foregroundColor: Colors.black,
+                  ),
+                  icon: guardandoAutorizacion
+                      ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
+                      : const Icon(Icons.verified, size: 18),
+                  label: Text(
+                    'AUTORIZAR (${ajustesFisicos.length})',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                  ),
+                  onPressed: guardandoAutorizacion ? null : () => autorizarYAplicarCambios(ctx, setModalState),
                 ),
-                icon: guardandoAutorizacion
-                    ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
-                    : const Icon(Icons.verified, size: 18),
-                label: Text(
-                  modoAjusteFisico ? 'AUTORIZAR (${ajustesFisicos.length})' : 'AUTORIZAR',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
-                ),
-                onPressed: guardandoAutorizacion ? null : () => autorizarYAplicarCambios(ctx, setModalState),
-              ),
             ],
           );
         },
